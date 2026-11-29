@@ -104,3 +104,4 @@ La base de datos SQLite se persistirá en `./data/bitacora.db` y la app se conec
 - `npm run start` — Inicia la app compilada (con Cron semanal activo)
 - `npm run typecheck` — Verificación de tipos TypeScript
 - `npm run test` — Pruebas automatizadas con Vitest
+- Todos los derechos e Izquierdos bien puestos
