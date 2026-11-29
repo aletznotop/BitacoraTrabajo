@@ -1,0 +1,36 @@
+services:
+  bitacora:
+    build: .
+    image: bitacora-trabajo:latest
+    container_name: bitacora-trabajo
+    ports:
+      # Solo localhost: expón de forma privada usando `tailscale serve --bg http://127.0.0.1:3010`
+      - "127.0.0.1:3010:3000"
+    environment:
+      - BITACORA_DB_PATH=/app/data/bitacora.db
+      - DOCKER_RUNTIME=1
+      # Permite conectar al Ollama local corriendo en tu PC (Windows/macOS)
+      - OLLAMA_BASE_URL=${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      - OLLAMA_DEFAULT_MODEL=${OLLAMA_DEFAULT_MODEL:-llama3.2}
+      - TELEGRAM_APP_URL=${TELEGRAM_APP_URL:-}
+      - TZ=${TZ:-America/Mexico_City}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./data:/app/data
+    restart: unless-stopped
+
+  # Servicio opcional si también quieres correr Ollama dentro de Docker:
+  # docker compose --profile ollama up -d --build
+  ollama:
+    image: ollama/ollama:latest
+    container_name: bitacora-ollama
+    profiles: ["ollama"]
+    ports:
+      - "127.0.0.1:11434:11434"
+    volumes:
+      - ollama_models:/root/.ollama
+    restart: unless-stopped
+
+volumes:
+  ollama_models:

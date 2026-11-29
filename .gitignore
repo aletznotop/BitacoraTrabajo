@@ -1,0 +1,26 @@
+# Dependencies
+/node_modules
+/.pnp
+.pnp.*
+
+# Next.js & TypeScript build cache
+/.next/
+/out/
+next-env.d.ts
+*.tsbuildinfo
+
+# Local SQLite database & runtime data (contains personal notes and bot token)
+/data/
+
+# Environment variables (contains personal Tailscale URL / local overrides)
+.env
+.env.local
+.env.*.local
+
+# Debug & Logs
+npm-debug.log*
+*.log
+
+# OS
+.DS_Store
+Thumbs.db
