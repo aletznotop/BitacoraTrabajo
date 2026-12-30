@@ -15,14 +15,22 @@ import {
   getExpiringTasks,
   getPeriodDataset,
   getSettings,
+  listActivityLogs,
   listEntries,
   listTasks,
+  saveEntryAiResult,
   seedDemoData,
   updateEntry,
   updateSettings,
   updateTask,
 } from "@/lib/repositories";
+import { buildActivityLogsExcel } from "@/lib/excel-export";
+import {
+  buildEntrySummaryPrompts,
+  shouldAutoSummarizeEntry,
+} from "@/lib/entry-ai-service";
 import { isThinkingModel, stripThinkingTags } from "@/lib/ollama";
+import { generateWeeklyBitacoraPdf } from "@/lib/pdf-report";
 import { buildWeeklySummaryPrompts } from "@/lib/summary-service";
 import {
   formatExpiringTasksHtml,
@@ -227,7 +235,94 @@ describe("Bitácora — Core Repositories & Weekly Summary", () => {
       stripThinkingTags("<think>razonamiento largo...</think>\n\n## 1. Resumen Ejecutivo\nTodo bien.")
     ).toBe("## 1. Resumen Ejecutivo\nTodo bien.");
 
+    expect(
+      stripThinkingTags("```markdown\n## 1. Resumen Ejecutivo\n- **Avance:** POS\n```")
+    ).toBe("## 1. Resumen Ejecutivo\n- **Avance:** POS");
+
+    expect(
+      stripThinkingTags("    ## 1. Resumen Ejecutivo\n    - **Avance:** POS")
+    ).toBe("## 1. Resumen Ejecutivo\n- **Avance:** POS");
+
     expect(formatDurationMs(179_800)).toBe("3m 0s");
     expect(formatDurationMs(129_000)).toBe("2m 9s");
+  });
+
+  it("logs every movement, exports activity logs to Excel, and builds weekly PDF", async () => {
+    seedDemoData();
+    const t = createTask({
+      title: "Revisar métricas de producción (áéíóúñ)",
+      description: "Validar alertas y tiempos de respuesta",
+      dueDate: "2026-11-30",
+      priority: "high",
+      actor: "telegram",
+    });
+    updateTask(t.id, { status: "completed" });
+    updateSettings({ telegramBotToken: "SECRET_SHOULD_NEVER_APPEAR_IN_LOGS" });
+
+    const allLogs = listActivityLogs();
+    expect(allLogs.length).toBeGreaterThanOrEqual(4);
+    expect(allLogs.some((l) => l.actor === "telegram" && l.action === "create")).toBe(true);
+    expect(allLogs.some((l) => l.action === "complete")).toBe(true);
+    // Ensure sensitive tokens are never logged
+    expect(
+      allLogs.some(
+        (l) =>
+          l.title.includes("SECRET_SHOULD_NEVER_APPEAR") ||
+          l.details.includes("SECRET_SHOULD_NEVER_APPEAR")
+      )
+    ).toBe(false);
+
+    // Export Excel (.xlsx starts with ZIP magic bytes "PK")
+    const xlsxBuf = await buildActivityLogsExcel(allLogs);
+    expect(xlsxBuf.byteLength).toBeGreaterThan(2000);
+    expect(xlsxBuf.subarray(0, 2).toString("utf8")).toBe("PK");
+
+    // Generate weekly PDF (starts with "%PDF-")
+    const { weekStart, weekEnd } = getWeekRange(new Date());
+    const pdfBytes = await generateWeeklyBitacoraPdf({ weekStart, weekEnd });
+    expect(pdfBytes.byteLength).toBeGreaterThan(1500);
+    expect(Buffer.from(pdfBytes.subarray(0, 5)).toString("utf8")).toBe("%PDF-");
+  });
+
+  it("auto-summarizes only meetings & express calls on initial creation and never resets on update", () => {
+    expect(shouldAutoSummarizeEntry("meeting")).toBe(true);
+    expect(shouldAutoSummarizeEntry("express_call")).toBe(true);
+    expect(shouldAutoSummarizeEntry("daily")).toBe(false);
+    expect(shouldAutoSummarizeEntry("idea")).toBe(false);
+
+    const entry = createEntry({
+      entryDate: "2026-12-30",
+      entryTime: "12:30",
+      category: "express_call",
+      title: "Llamada express con finanzas",
+      content: "Revisamos cancelaciones en POS y validación de reembolsos.",
+      participants: "Luis, Okairy",
+      durationMinutes: 10,
+      aiStatus: "pending",
+    });
+    expect(entry.aiStatus).toBe("pending");
+
+    const prompts = buildEntrySummaryPrompts(entry);
+    expect(prompts.systemPrompt).toContain("llamada express");
+    expect(prompts.userPrompt).toContain("Luis, Okairy");
+
+    const summarized = saveEntryAiResult(entry.id, {
+      status: "done",
+      summary: "### Síntesis\nSe validaron cancelaciones y reembolsos en POS.",
+      model: "qwen3:4b",
+    });
+    expect(summarized?.aiStatus).toBe("done");
+    expect(summarized?.aiModel).toBe("qwen3:4b");
+    expect(summarized?.content).toBe(
+      "Revisamos cancelaciones en POS y validación de reembolsos."
+    );
+
+    // Updating the entry later must NOT retrigger AI or wipe the AI summary
+    const updated = updateEntry(entry.id, {
+      content: "Revisamos cancelaciones en POS, reembolsos y notas de crédito.",
+    });
+    expect(updated?.aiStatus).toBe("done");
+    expect(updated?.aiSummary).toContain("Síntesis");
+    expect(updated?.content).toContain("notas de crédito");
   });
 });

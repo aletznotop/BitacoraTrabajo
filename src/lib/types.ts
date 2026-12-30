@@ -14,6 +14,45 @@ export const ENTRY_CATEGORIES = [
 ] as const;
 export type EntryCategory = (typeof ENTRY_CATEGORIES)[number];
 
+export const ACTIVITY_ACTORS = ["web", "cron", "telegram", "system"] as const;
+export type ActivityActor = (typeof ACTIVITY_ACTORS)[number];
+
+export const ACTIVITY_ENTITY_TYPES = [
+  "task",
+  "entry",
+  "summary",
+  "settings",
+  "telegram",
+  "report",
+  "system",
+] as const;
+export type ActivityEntityType = (typeof ACTIVITY_ENTITY_TYPES)[number];
+
+export const ACTIVITY_ACTIONS = [
+  "create",
+  "update",
+  "delete",
+  "complete",
+  "reopen",
+  "generate",
+  "notify",
+  "export",
+  "seed",
+  "error",
+] as const;
+export type ActivityAction = (typeof ACTIVITY_ACTIONS)[number];
+
+export interface ActivityLog {
+  id: string;
+  createdAt: string;
+  actor: ActivityActor;
+  entityType: ActivityEntityType;
+  entityId: string | null;
+  action: ActivityAction;
+  title: string;
+  details: string;
+}
+
 export interface Task {
   id: string;
   title: string;
@@ -28,6 +67,9 @@ export interface Task {
   updatedAt: string;
 }
 
+export const ENTRY_AI_STATUSES = ["none", "pending", "done", "error"] as const;
+export type EntryAiStatus = (typeof ENTRY_AI_STATUSES)[number];
+
 export interface JournalEntry {
   id: string;
   entryDate: string; // YYYY-MM-DD
@@ -39,6 +81,11 @@ export interface JournalEntry {
   durationMinutes: number | null;
   actionItems: string;
   tags: string[];
+  aiSummary: string;
+  aiStatus: EntryAiStatus;
+  aiModel: string;
+  aiError: string | null;
+  aiGeneratedAt: string | null;
   createdAt: string;
   updatedAt: string;
 }

@@ -2,9 +2,11 @@ import { formatShortDateEs } from "./date-utils";
 import {
   getExpiringTasks,
   getSettings,
+  logActivity,
   updateSettings,
 } from "./repositories";
 import type { Task, WeeklySummary } from "./types";
+import { cleanMarkdownReport } from "./utils";
 
 const TELEGRAM_API_BASE = "https://api.telegram.org";
 const MAX_MESSAGE_LEN = 3900;
@@ -47,7 +49,7 @@ export function escapeHtml(text: string): string {
  * Telegram-safe HTML without breaking on arbitrary characters.
  */
 export function markdownToTelegramHtml(markdown: string): string {
-  const escaped = escapeHtml(markdown);
+  const escaped = escapeHtml(cleanMarkdownReport(markdown));
   return escaped
     .split("\n")
     .map((line) => {
@@ -354,6 +356,13 @@ export async function sendExpiringTasksNotification(options?: {
       lastTelegramNotifyAt: new Date().toISOString(),
       lastTelegramStatus: `ok (${totalTasks} tareas)`,
     });
+    logActivity({
+      actor: options?.forceWhenEmpty ? "web" : "cron",
+      entityType: "telegram",
+      action: "notify",
+      title: `Alerta de vencimientos enviada por Telegram`,
+      details: `${totalTasks} tarea(s) reportadas (${expiring.overdue.length} vencidas, ${expiring.dueToday.length} hoy, ${expiring.upcoming.length} próximas)`,
+    });
     return { sent: true, totalTasks };
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Error enviando Telegram";
@@ -361,12 +370,20 @@ export async function sendExpiringTasksNotification(options?: {
       lastTelegramNotifyAt: new Date().toISOString(),
       lastTelegramStatus: `error: ${msg}`,
     });
+    logActivity({
+      actor: options?.forceWhenEmpty ? "web" : "cron",
+      entityType: "telegram",
+      action: "error",
+      title: "Error enviando alerta de vencimientos por Telegram",
+      details: msg,
+    });
     throw err;
   }
 }
 
 export async function sendWeeklySummaryToTelegram(
-  summary: WeeklySummary
+  summary: WeeklySummary,
+  actor: "web" | "cron" = "web"
 ): Promise<void> {
   const settings = getSettings();
   if (!settings.telegramBotToken || !settings.telegramChatId) {
@@ -387,5 +404,13 @@ export async function sendWeeklySummaryToTelegram(
   updateSettings({
     lastTelegramNotifyAt: new Date().toISOString(),
     lastTelegramStatus: `ok (resumen ${summary.weekStart})`,
+  });
+  logActivity({
+    actor,
+    entityType: "telegram",
+    entityId: summary.id,
+    action: "notify",
+    title: `Resumen semanal enviado por Telegram: ${summary.title}`,
+    details: `Periodo: ${summary.weekStart} a ${summary.weekEnd} | Modelo: ${summary.model}`,
   });
 }

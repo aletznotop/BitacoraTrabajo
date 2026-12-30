@@ -328,11 +328,15 @@ export function SettingsView({
 
         <div className="mt-5 space-y-4">
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+            <label
+              htmlFor="settings-ollama-url"
+              className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300"
+            >
               URL de Ollama
             </label>
             <div className="flex flex-col gap-2 sm:flex-row">
               <input
+                id="settings-ollama-url"
                 type="url"
                 required
                 value={ollamaBaseUrl}
@@ -383,11 +387,15 @@ export function SettingsView({
           </div>
 
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+            <label
+              htmlFor="settings-ollama-model"
+              className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300"
+            >
               Modelo por defecto
             </label>
             {testResult?.connected && testResult.models.length > 0 ? (
               <select
+                id="settings-ollama-model"
                 value={ollamaModel}
                 onChange={(e) => setOllamaModel(e.target.value)}
                 className="w-full rounded-xl border border-zinc-300 bg-white px-3.5 py-2.5 text-sm text-zinc-900 outline-none focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
@@ -405,6 +413,7 @@ export function SettingsView({
               </select>
             ) : (
               <input
+                id="settings-ollama-model"
                 type="text"
                 required
                 value={ollamaModel}
@@ -416,10 +425,14 @@ export function SettingsView({
           </div>
 
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+            <label
+              htmlFor="settings-custom-prompt"
+              className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300"
+            >
               Instrucciones adicionales para el resumen (opcional)
             </label>
             <textarea
+              id="settings-custom-prompt"
               rows={3}
               value={customPrompt}
               onChange={(e) => setCustomPrompt(e.target.value)}
@@ -451,6 +464,7 @@ export function SettingsView({
           <button
             type="button"
             role="switch"
+            aria-label="Activar Cron Semanal Automático"
             aria-checked={cronEnabled}
             onClick={() => setCronEnabled((v) => !v)}
             className={cn(
@@ -469,10 +483,17 @@ export function SettingsView({
 
         <div className="mt-5 space-y-4">
           <div>
-            <label className="mb-2 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+            <span
+              id="settings-cron-day-label"
+              className="mb-2 block text-xs font-medium text-zinc-700 dark:text-zinc-300"
+            >
               Día de ejecución
-            </label>
-            <div className="grid grid-cols-7 gap-1.5">
+            </span>
+            <div
+              role="group"
+              aria-labelledby="settings-cron-day-label"
+              className="grid grid-cols-7 gap-1.5"
+            >
               {DAYS_OF_WEEK_ES.map((day) => (
                 <button
                   key={day.value}
@@ -493,10 +514,14 @@ export function SettingsView({
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <label className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+              <label
+                htmlFor="settings-cron-time"
+                className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300"
+              >
                 Hora local
               </label>
               <input
+                id="settings-cron-time"
                 type="time"
                 value={timeValue}
                 onChange={(e) => {
@@ -509,10 +534,14 @@ export function SettingsView({
             </div>
 
             <div>
-              <label className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+              <label
+                htmlFor="settings-cron-tz"
+                className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300"
+              >
                 Zona horaria (opcional)
               </label>
               <input
+                id="settings-cron-tz"
                 type="text"
                 value={cronTimezone}
                 onChange={(e) => setCronTimezone(e.target.value)}
@@ -574,6 +603,7 @@ export function SettingsView({
           <button
             type="button"
             role="switch"
+            aria-label="Activar Notificaciones y Bot de Telegram"
             aria-checked={telegramEnabled}
             onClick={() => setTelegramEnabled((v) => !v)}
             className={cn(
@@ -593,12 +623,16 @@ export function SettingsView({
         <div className="mt-5 space-y-4">
           {/* Bot Token */}
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+            <label
+              htmlFor="settings-telegram-token"
+              className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300"
+            >
               Bot Token (de @BotFather)
             </label>
             <div className="flex flex-col gap-2 sm:flex-row">
               <div className="relative flex-1">
                 <input
+                  id="settings-telegram-token"
                   type={showBotToken ? "text" : "password"}
                   value={telegramBotToken}
                   onChange={(e) => setTelegramBotToken(e.target.value)}
@@ -678,10 +712,14 @@ export function SettingsView({
           {/* Chat ID + Private App URL */}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <label className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+              <label
+                htmlFor="settings-telegram-chat-id"
+                className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300"
+              >
                 Tu Chat ID autorizado
               </label>
               <input
+                id="settings-telegram-chat-id"
                 type="text"
                 value={telegramChatId}
                 onChange={(e) => setTelegramChatId(e.target.value)}
@@ -691,10 +729,14 @@ export function SettingsView({
             </div>
 
             <div>
-              <label className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+              <label
+                htmlFor="settings-telegram-app-url"
+                className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300"
+              >
                 Enlace a tu Bitácora (ej. URL Tailscale)
               </label>
               <input
+                id="settings-telegram-app-url"
                 type="url"
                 value={telegramAppUrl}
                 onChange={(e) => setTelegramAppUrl(e.target.value)}
@@ -708,15 +750,19 @@ export function SettingsView({
           <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-800 dark:bg-zinc-950">
             <div className="flex items-center justify-between gap-3">
               <div>
-                <p className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">
+                <label
+                  htmlFor="settings-telegram-notify-expiring"
+                  className="cursor-pointer text-xs font-semibold text-zinc-800 dark:text-zinc-200"
+                >
                   Alerta diaria de tareas vencidas y próximas a caducar
-                </p>
+                </label>
                 <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
                   Revisa tus tareas activas todos los días y te avisa solo si hay
                   vencidas o próximas a vencer.
                 </p>
               </div>
               <input
+                id="settings-telegram-notify-expiring"
                 type="checkbox"
                 checked={telegramNotifyExpiring}
                 onChange={(e) => setTelegramNotifyExpiring(e.target.checked)}
@@ -727,10 +773,14 @@ export function SettingsView({
             {telegramNotifyExpiring && (
               <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1 block text-[11px] font-medium text-zinc-600 dark:text-zinc-400">
+                  <label
+                    htmlFor="settings-telegram-daily-time"
+                    className="mb-1 block text-[11px] font-medium text-zinc-600 dark:text-zinc-400"
+                  >
                     Hora del recordatorio diario
                   </label>
                   <input
+                    id="settings-telegram-daily-time"
                     type="time"
                     value={telegramTimeValue}
                     onChange={(e) => {
@@ -742,10 +792,14 @@ export function SettingsView({
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-[11px] font-medium text-zinc-600 dark:text-zinc-400">
+                  <label
+                    htmlFor="settings-telegram-expiring-days"
+                    className="mb-1 block text-[11px] font-medium text-zinc-600 dark:text-zinc-400"
+                  >
                     Avisar con anticipación de
                   </label>
                   <select
+                    id="settings-telegram-expiring-days"
                     value={telegramExpiringDays}
                     onChange={(e) =>
                       setTelegramExpiringDays(Number(e.target.value))
@@ -766,35 +820,43 @@ export function SettingsView({
 
           {/* Weekly Summary Auto-Send & Interactive Commands */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <label className="flex cursor-pointer items-start justify-between gap-3 rounded-xl border border-zinc-200 bg-zinc-50 p-3.5 dark:border-zinc-800 dark:bg-zinc-950">
+            <div className="flex items-start justify-between gap-3 rounded-xl border border-zinc-200 bg-zinc-50 p-3.5 dark:border-zinc-800 dark:bg-zinc-950">
               <div>
-                <p className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">
+                <label
+                  htmlFor="settings-telegram-notify-summary"
+                  className="cursor-pointer text-xs font-semibold text-zinc-800 dark:text-zinc-200"
+                >
                   Enviar resumen semanal IA
-                </p>
+                </label>
                 <p className="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
                   Manda el reporte de Ollama a Telegram cuando corre el Cron
                   semanal.
                 </p>
               </div>
               <input
+                id="settings-telegram-notify-summary"
                 type="checkbox"
                 checked={telegramNotifySummary}
                 onChange={(e) => setTelegramNotifySummary(e.target.checked)}
                 className="mt-0.5 h-4 w-4 rounded accent-sky-600"
               />
-            </label>
+            </div>
 
-            <label className="flex cursor-pointer items-start justify-between gap-3 rounded-xl border border-zinc-200 bg-zinc-50 p-3.5 dark:border-zinc-800 dark:bg-zinc-950">
+            <div className="flex items-start justify-between gap-3 rounded-xl border border-zinc-200 bg-zinc-50 p-3.5 dark:border-zinc-800 dark:bg-zinc-950">
               <div>
-                <p className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">
+                <label
+                  htmlFor="settings-telegram-bot-commands"
+                  className="cursor-pointer text-xs font-semibold text-zinc-800 dark:text-zinc-200"
+                >
                   Comandos interactivos del bot
-                </p>
+                </label>
                 <p className="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
                   Responde únicamente a tu Chat ID autorizado (sin abrir puertos
                   públicos).
                 </p>
               </div>
               <input
+                id="settings-telegram-bot-commands"
                 type="checkbox"
                 checked={telegramBotCommandsEnabled}
                 onChange={(e) =>
@@ -802,7 +864,7 @@ export function SettingsView({
                 }
                 className="mt-0.5 h-4 w-4 rounded accent-sky-600"
               />
-            </label>
+            </div>
           </div>
 
           {telegramBotCommandsEnabled && (

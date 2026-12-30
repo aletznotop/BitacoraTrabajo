@@ -187,10 +187,17 @@ export function EntryModal({
           )}
 
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+            <span
+              id="entry-category-label"
+              className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300"
+            >
               Tipo de registro
-            </label>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            </span>
+            <div
+              role="group"
+              aria-labelledby="entry-category-label"
+              className="grid grid-cols-2 gap-2 sm:grid-cols-4"
+            >
               {CATEGORY_OPTIONS.map((opt) => {
                 const Icon = opt.icon;
                 const active = category === opt.value;
@@ -216,11 +223,15 @@ export function EntryModal({
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <div className="sm:col-span-1">
-              <label className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300">
+              <label
+                htmlFor="entry-date"
+                className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300"
+              >
                 <Calendar className="h-3.5 w-3.5" />
                 Fecha
               </label>
               <input
+                id="entry-date"
                 type="date"
                 required
                 value={entryDate}
@@ -230,11 +241,15 @@ export function EntryModal({
             </div>
 
             <div className="sm:col-span-1">
-              <label className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300">
+              <label
+                htmlFor="entry-time"
+                className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300"
+              >
                 <Clock className="h-3.5 w-3.5" />
                 Hora
               </label>
               <input
+                id="entry-time"
                 type="time"
                 required
                 value={entryTime}
@@ -244,11 +259,15 @@ export function EntryModal({
             </div>
 
             <div className="sm:col-span-1">
-              <label className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300">
+              <label
+                htmlFor="entry-duration"
+                className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300"
+              >
                 <Timer className="h-3.5 w-3.5" />
                 Duración (min)
               </label>
               <input
+                id="entry-duration"
                 type="number"
                 min={1}
                 max={600}
@@ -261,10 +280,14 @@ export function EntryModal({
           </div>
 
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+            <label
+              htmlFor="entry-title"
+              className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300"
+            >
               Título / Asunto *
             </label>
             <input
+              id="entry-title"
               type="text"
               required
               autoFocus
@@ -283,13 +306,17 @@ export function EntryModal({
 
           {isCallOrMeeting && (
             <div>
-              <label className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300">
+              <label
+                htmlFor="entry-participants"
+                className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300"
+              >
                 <Users className="h-3.5 w-3.5" />
                 {category === "meeting"
                   ? "Participantes"
                   : "Con quién hablaste"}
               </label>
               <input
+                id="entry-participants"
                 type="text"
                 value={participants}
                 onChange={(e) => setParticipants(e.target.value)}
@@ -300,10 +327,14 @@ export function EntryModal({
           )}
 
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+            <label
+              htmlFor="entry-content"
+              className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300"
+            >
               Anotaciones / Detalle *
             </label>
             <textarea
+              id="entry-content"
               rows={5}
               required
               value={content}
@@ -314,11 +345,15 @@ export function EntryModal({
           </div>
 
           <div>
-            <label className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300">
+            <label
+              htmlFor="entry-action-items"
+              className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300"
+            >
               <ListChecks className="h-3.5 w-3.5" />
               Acuerdos / Siguientes pasos (opcional)
             </label>
             <textarea
+              id="entry-action-items"
               rows={2}
               value={actionItems}
               onChange={(e) => setActionItems(e.target.value)}
@@ -328,11 +363,15 @@ export function EntryModal({
           </div>
 
           <div>
-            <label className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300">
+            <label
+              htmlFor="entry-tags"
+              className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300"
+            >
               <Tag className="h-3.5 w-3.5" />
               Etiquetas (separadas por coma)
             </label>
             <input
+              id="entry-tags"
               type="text"
               value={tagsInput}
               onChange={(e) => setTagsInput(e.target.value)}
@@ -340,6 +379,15 @@ export function EntryModal({
               className="w-full rounded-xl border border-zinc-300 bg-white px-3.5 py-2 text-sm text-zinc-900 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
             />
           </div>
+
+          {!editingEntry && isCallOrMeeting && (
+            <div className="rounded-xl border border-indigo-500/25 bg-indigo-500/8 px-3.5 py-2.5 text-xs text-indigo-700 dark:bg-indigo-500/10 dark:text-indigo-300">
+              Al guardar esta {category === "meeting" ? "reunión" : "llamada express"}{" "}
+              por primera vez, Ollama generará automáticamente un resumen
+              mejorado en segundo plano. Si la editas después, tus cambios se
+              guardarán sin volver a invocar a Ollama.
+            </div>
+          )}
 
           <div className="flex items-center justify-end gap-2.5 border-t border-zinc-200 pt-4 dark:border-zinc-800">
             <button

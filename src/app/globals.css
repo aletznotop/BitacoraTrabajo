@@ -18,6 +18,7 @@
 }
 
 .dark {
+  color-scheme: dark;
   --bg-app: #0c0d10;
   --bg-surface: #14161b;
   --bg-subtle: #1c1f26;
@@ -25,6 +26,15 @@
   --text-primary: #f4f4f5;
   --text-secondary: #a1a1aa;
   --text-muted: #71717a;
+}
+
+.dark input:-webkit-autofill,
+.dark input:-webkit-autofill:focus,
+.dark textarea:-webkit-autofill,
+.dark select:-webkit-autofill {
+  -webkit-text-fill-color: #f4f4f5;
+  -webkit-box-shadow: 0 0 0px 1000px #18181b inset;
+  transition: background-color 5000s ease-in-out 0s;
 }
 
 html,
@@ -39,6 +49,9 @@ body {
 .markdown-report {
   line-height: 1.7;
   color: var(--text-primary);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  max-width: 100%;
 }
 
 .markdown-report h1,
@@ -112,4 +125,23 @@ body {
   background-color: var(--bg-subtle);
   padding: 0.15rem 0.35rem;
   border-radius: 0.3rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.markdown-report pre {
+  max-width: 100%;
+  overflow-x: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  background-color: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  border-radius: 0.75rem;
+  padding: 0.9rem 1rem;
+  margin: 0.85rem 0;
+}
+
+.markdown-report pre code {
+  background-color: transparent;
+  padding: 0;
 }

@@ -1,16 +1,22 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import {
+  AlertCircle,
   CheckSquare,
   Edit3,
+  FileDown,
   Lightbulb,
   ListChecks,
+  Loader2,
   NotebookPen,
   PhoneCall,
   Plus,
   Search,
   Send,
+  Sparkles,
   Timer,
   Trash2,
   Users,
@@ -19,9 +25,10 @@ import {
   formatHumanDateEs,
   formatLocalDate,
   formatLocalTime,
+  getWeekRange,
 } from "@/lib/date-utils";
 import type { EntryCategory, JournalEntry } from "@/lib/types";
-import { cn, ENTRY_CATEGORY_META } from "@/lib/utils";
+import { cleanMarkdownReport, cn, ENTRY_CATEGORY_META } from "@/lib/utils";
 import type { EntryFormValues } from "./EntryModal";
 
 interface JournalViewProps {
@@ -32,6 +39,10 @@ interface JournalViewProps {
   onEditEntry: (entry: JournalEntry) => void;
   onDeleteEntry: (entry: JournalEntry) => Promise<void>;
   onConvertEntryToTask: (entry: JournalEntry) => void;
+  onDownloadWeeklyPdf: (params: {
+    weekStart: string;
+    weekEnd: string;
+  }) => Promise<void>;
 }
 
 const CATEGORY_TABS: Array<{
@@ -54,6 +65,7 @@ export function JournalView({
   onEditEntry,
   onDeleteEntry,
   onConvertEntryToTask,
+  onDownloadWeeklyPdf,
 }: JournalViewProps) {
   const [categoryFilter, setCategoryFilter] = useState<EntryCategory | "all">(
     "all"
@@ -67,6 +79,7 @@ export function JournalView({
   const [quickParticipants, setQuickParticipants] = useState("");
   const [quickDuration, setQuickDuration] = useState("");
   const [submittingQuick, setSubmittingQuick] = useState(false);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
 
   const today = formatLocalDate();
 
@@ -181,7 +194,7 @@ export function JournalView({
                     : "Título breve de tu anotación de hoy..."
               }
               className={cn(
-                "rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 py-2 text-sm text-zinc-900 outline-none focus:border-indigo-500 focus:bg-white dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100",
+                "rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 py-2 text-sm text-zinc-900 outline-none focus:border-indigo-500 focus:bg-white focus:ring-2 focus:ring-indigo-500/20 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:bg-zinc-900",
                 isCallOrMeeting ? "sm:col-span-6" : "sm:col-span-12"
               )}
             />
@@ -192,7 +205,7 @@ export function JournalView({
                   value={quickParticipants}
                   onChange={(e) => setQuickParticipants(e.target.value)}
                   placeholder="Participantes / contacto"
-                  className="rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 py-2 text-sm text-zinc-900 outline-none focus:border-indigo-500 focus:bg-white dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 sm:col-span-4"
+                  className="rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 py-2 text-sm text-zinc-900 outline-none focus:border-indigo-500 focus:bg-white focus:ring-2 focus:ring-indigo-500/20 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:bg-zinc-900 sm:col-span-4"
                 />
                 <input
                   type="number"
@@ -201,7 +214,7 @@ export function JournalView({
                   value={quickDuration}
                   onChange={(e) => setQuickDuration(e.target.value)}
                   placeholder="Min"
-                  className="rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-sm text-zinc-900 outline-none focus:border-indigo-500 focus:bg-white dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 sm:col-span-2"
+                  className="rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-sm text-zinc-900 outline-none focus:border-indigo-500 focus:bg-white focus:ring-2 focus:ring-indigo-500/20 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:bg-zinc-900 sm:col-span-2"
                 />
               </>
             )}
@@ -212,12 +225,20 @@ export function JournalView({
             value={quickContent}
             onChange={(e) => setQuickContent(e.target.value)}
             placeholder={ENTRY_CATEGORY_META[quickCategory].placeholder}
-            className="w-full resize-none rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-sm text-zinc-900 outline-none focus:border-indigo-500 focus:bg-white dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
+            className="w-full resize-none rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-sm text-zinc-900 outline-none focus:border-indigo-500 focus:bg-white focus:ring-2 focus:ring-indigo-500/20 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:bg-zinc-900"
           />
 
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs text-zinc-500 dark:text-zinc-400">
-              Se guarda automáticamente con fecha y hora actual ({today}).
+              {isCallOrMeeting ? (
+                <span className="inline-flex items-center gap-1.5 text-indigo-600 dark:text-indigo-400">
+                  <Sparkles className="h-3.5 w-3.5" />
+                  Al guardar, Ollama generará automáticamente un resumen mejorado
+                  en segundo plano ({today}).
+                </span>
+              ) : (
+                `Se guarda automáticamente con fecha y hora actual (${today}).`
+              )}
             </span>
             <button
               type="submit"
@@ -253,15 +274,39 @@ export function JournalView({
           ))}
         </div>
 
-        <div className="relative min-w-[230px]">
-          <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-zinc-400" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Buscar en tu bitácora..."
-            className="w-full rounded-xl border border-zinc-200 bg-zinc-50 py-2 pr-3 pl-9 text-sm text-zinc-900 outline-none focus:border-indigo-500 focus:bg-white dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
-          />
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative min-w-[220px] flex-1">
+            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-zinc-400" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Buscar en tu bitácora..."
+              className="w-full rounded-xl border border-zinc-200 bg-zinc-50 py-2 pr-3 pl-9 text-sm text-zinc-900 outline-none focus:border-indigo-500 focus:bg-white focus:ring-2 focus:ring-indigo-500/20 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:bg-zinc-900"
+            />
+          </div>
+          <button
+            type="button"
+            disabled={downloadingPdf}
+            onClick={async () => {
+              setDownloadingPdf(true);
+              try {
+                const { weekStart, weekEnd } = getWeekRange(new Date());
+                await onDownloadWeeklyPdf({ weekStart, weekEnd });
+              } finally {
+                setDownloadingPdf(false);
+              }
+            }}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2 text-xs font-semibold text-rose-700 transition hover:bg-rose-500/15 disabled:opacity-60 dark:text-rose-300"
+            title="Descargar la bitácora de esta semana en PDF"
+          >
+            {downloadingPdf ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <FileDown className="h-3.5 w-3.5" />
+            )}
+            Bitácora semanal (PDF)
+          </button>
         </div>
       </div>
 
@@ -392,6 +437,47 @@ export function JournalView({
                           <p className="whitespace-pre-line text-xs leading-relaxed text-zinc-700 dark:text-zinc-300">
                             {entry.actionItems}
                           </p>
+                        </div>
+                      )}
+
+                      {entry.aiStatus === "pending" && (
+                        <div className="mt-3.5 flex items-center gap-2 rounded-xl border border-indigo-500/25 bg-indigo-500/8 px-3.5 py-2.5 text-xs text-indigo-700 dark:bg-indigo-500/10 dark:text-indigo-300">
+                          <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+                          <span>
+                            Ollama está generando un resumen mejorado en segundo
+                            plano...
+                          </span>
+                        </div>
+                      )}
+
+                      {entry.aiStatus === "done" && entry.aiSummary && (
+                        <div className="mt-3.5 min-w-0 overflow-hidden rounded-xl border border-indigo-500/25 bg-indigo-500/6 p-4 dark:bg-indigo-500/10">
+                          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold tracking-wider text-indigo-700 uppercase dark:text-indigo-300">
+                              <Sparkles className="h-3.5 w-3.5" />
+                              Resumen mejorado con Ollama
+                            </span>
+                            {entry.aiModel && (
+                              <span className="rounded-md bg-indigo-500/15 px-2 py-0.5 font-mono text-[10px] font-medium text-indigo-700 dark:text-indigo-300">
+                                {entry.aiModel}
+                              </span>
+                            )}
+                          </div>
+                          <div className="markdown-report text-xs">
+                            <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                              {cleanMarkdownReport(entry.aiSummary)}
+                            </ReactMarkdown>
+                          </div>
+                        </div>
+                      )}
+
+                      {entry.aiStatus === "error" && entry.aiError && (
+                        <div className="mt-3.5 flex items-start gap-2 rounded-xl border border-amber-500/25 bg-amber-500/8 px-3.5 py-2 text-[11px] text-amber-800 dark:text-amber-300">
+                          <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                          <span>
+                            No se pudo generar el resumen automático con Ollama:{" "}
+                            {entry.aiError}
+                          </span>
                         </div>
                       )}
 

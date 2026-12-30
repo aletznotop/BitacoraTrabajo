@@ -1,4 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
+import {
+  shouldAutoSummarizeEntry,
+  summarizeEntryInBackground,
+} from "@/lib/entry-ai-service";
 import { createEntry, listEntries } from "@/lib/repositories";
 import { createEntrySchema, type EntryCategory } from "@/lib/types";
 
@@ -39,7 +43,17 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const entry = createEntry(parsed.data);
+    const autoAi = shouldAutoSummarizeEntry(parsed.data.category);
+    const entry = createEntry({
+      ...parsed.data,
+      aiStatus: autoAi ? "pending" : "none",
+    });
+
+    if (autoAi) {
+      // Fire-and-forget in background ONLY on initial creation (never on PATCH updates)
+      void summarizeEntryInBackground(entry.id);
+    }
+
     return NextResponse.json({ entry }, { status: 201 });
   } catch (error) {
     console.error("POST /api/entries error:", error);

@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { stripTrailingSlashes } from "./utils";
 
 const DEFAULT_DB_PATH = path.join(process.cwd(), "data", "bitacora.db");
 
@@ -32,6 +33,11 @@ function initializeSchema(db: DatabaseSync): void {
       duration_minutes INTEGER NULL,
       action_items TEXT NOT NULL DEFAULT '',
       tags TEXT NOT NULL DEFAULT '[]',
+      ai_summary TEXT NOT NULL DEFAULT '',
+      ai_status TEXT NOT NULL DEFAULT 'none' CHECK (ai_status IN ('none', 'pending', 'done', 'error')),
+      ai_model TEXT NOT NULL DEFAULT '',
+      ai_error TEXT NULL,
+      ai_generated_at TEXT NULL,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
@@ -77,6 +83,22 @@ function initializeSchema(db: DatabaseSync): void {
 
     CREATE INDEX IF NOT EXISTS idx_weekly_summaries_created
       ON weekly_summaries(created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS activity_logs (
+      id TEXT PRIMARY KEY,
+      created_at TEXT NOT NULL,
+      actor TEXT NOT NULL CHECK (actor IN ('web', 'cron', 'telegram', 'system')),
+      entity_type TEXT NOT NULL CHECK (entity_type IN ('task', 'entry', 'summary', 'settings', 'telegram', 'report', 'system')),
+      entity_id TEXT NULL,
+      action TEXT NOT NULL CHECK (action IN ('create', 'update', 'delete', 'complete', 'reopen', 'generate', 'notify', 'export', 'seed', 'error')),
+      title TEXT NOT NULL,
+      details TEXT NOT NULL DEFAULT ''
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_activity_logs_created
+      ON activity_logs(created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_activity_logs_entity
+      ON activity_logs(entity_type, action);
 
     CREATE TABLE IF NOT EXISTS app_settings (
       id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -136,14 +158,38 @@ function initializeSchema(db: DatabaseSync): void {
     }
   }
 
+  // Safe idempotent column migrations for journal_entries AI summary fields
+  const existingEntryCols = new Set(
+    (
+      db.prepare("PRAGMA table_info(journal_entries)").all() as Array<{
+        name: string;
+      }>
+    ).map((c) => c.name)
+  );
+
+  const entryAiMigrations: Array<[string, string]> = [
+    ["ai_summary", "TEXT NOT NULL DEFAULT ''"],
+    ["ai_status", "TEXT NOT NULL DEFAULT 'none'"],
+    ["ai_model", "TEXT NOT NULL DEFAULT ''"],
+    ["ai_error", "TEXT NULL"],
+    ["ai_generated_at", "TEXT NULL"],
+  ];
+
+  for (const [col, def] of entryAiMigrations) {
+    if (!existingEntryCols.has(col)) {
+      db.exec(`ALTER TABLE journal_entries ADD COLUMN ${col} ${def}`);
+    }
+  }
+
   const now = new Date().toISOString();
   const defaultOllamaUrl =
     process.env.OLLAMA_BASE_URL?.trim() || "http://localhost:11434";
   const defaultOllamaModel =
     process.env.OLLAMA_DEFAULT_MODEL?.trim() || "llama3.2";
   const defaultTimezone = process.env.TZ?.trim() || "";
-  const defaultTelegramAppUrl =
-    process.env.TELEGRAM_APP_URL?.trim().replace(/\/+$/, "") || "";
+  const defaultTelegramAppUrl = process.env.TELEGRAM_APP_URL
+    ? stripTrailingSlashes(process.env.TELEGRAM_APP_URL)
+    : "";
 
   db.prepare(
     `

@@ -175,6 +175,7 @@ async function handleAuthorizedCommand(
       priority: "medium",
       status: "pending",
       tags: ["telegram"],
+      actor: "telegram",
     });
     await sendTelegramHtml(
       botToken,
@@ -202,6 +203,7 @@ async function handleAuthorizedCommand(
       title,
       content: argText,
       tags: ["telegram"],
+      actor: "telegram",
     });
     await sendTelegramHtml(
       botToken,

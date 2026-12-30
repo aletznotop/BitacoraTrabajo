@@ -6,9 +6,15 @@ import {
   formatLocalTime,
   getWeekRange,
 } from "./date-utils";
+import { stripTrailingSlashes } from "./utils";
 import type {
+  ActivityAction,
+  ActivityActor,
+  ActivityEntityType,
+  ActivityLog,
   AppSettings,
   DashboardOverview,
+  EntryAiStatus,
   EntryCategory,
   JournalEntry,
   SummaryStats,
@@ -82,6 +88,12 @@ function mapEntry(row: RawRow): JournalEntry {
       typeof row.duration_minutes === "number" ? row.duration_minutes : null,
     actionItems: String(row.action_items ?? ""),
     tags: parseJsonArray(row.tags),
+    aiSummary: String(row.ai_summary ?? ""),
+    aiStatus: (row.ai_status as EntryAiStatus) || "none",
+    aiModel: String(row.ai_model ?? ""),
+    aiError: row.ai_error != null ? String(row.ai_error) : null,
+    aiGeneratedAt:
+      row.ai_generated_at != null ? String(row.ai_generated_at) : null,
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
   };
@@ -140,6 +152,124 @@ function mapSettings(row: RawRow): AppSettings {
         : null,
     updatedAt: String(row.updated_at),
   };
+}
+
+function mapActivityLog(row: RawRow): ActivityLog {
+  return {
+    id: String(row.id),
+    createdAt: String(row.created_at),
+    actor: row.actor as ActivityActor,
+    entityType: row.entity_type as ActivityEntityType,
+    entityId: row.entity_id != null ? String(row.entity_id) : null,
+    action: row.action as ActivityAction,
+    title: String(row.title),
+    details: String(row.details ?? ""),
+  };
+}
+
+// ============================================================================
+// ACTIVITY LOGS REPOSITORY
+// ============================================================================
+
+export function logActivity(input: {
+  actor?: ActivityActor;
+  entityType: ActivityEntityType;
+  entityId?: string | null;
+  action: ActivityAction;
+  title: string;
+  details?: string;
+}): ActivityLog | null {
+  try {
+    const db = getDb();
+    const id = crypto.randomUUID();
+    const nowIso = new Date().toISOString();
+    const actor = input.actor ?? "web";
+
+    db.prepare(
+      `
+      INSERT INTO activity_logs (
+        id, created_at, actor, entity_type, entity_id, action, title, details
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `
+    ).run(
+      id,
+      nowIso,
+      actor,
+      input.entityType,
+      input.entityId ?? null,
+      input.action,
+      input.title.trim().slice(0, 240),
+      (input.details ?? "").trim().slice(0, 1000)
+    );
+
+    const row = db
+      .prepare("SELECT * FROM activity_logs WHERE id = ?")
+      .get(id) as RawRow | undefined;
+    return row ? mapActivityLog(row) : null;
+  } catch (err) {
+    console.error("[Bitácora Log] Error registrando movimiento:", err);
+    return null;
+  }
+}
+
+export interface ListActivityLogsFilter {
+  actor?: ActivityActor | "all";
+  entityType?: ActivityEntityType | "all";
+  action?: ActivityAction | "all";
+  dateFrom?: string; // YYYY-MM-DD
+  dateTo?: string; // YYYY-MM-DD
+  search?: string;
+  limit?: number;
+}
+
+export function listActivityLogs(
+  filter: ListActivityLogsFilter = {}
+): ActivityLog[] {
+  const db = getDb();
+  const clauses: string[] = [];
+  const params: (string | number | null)[] = [];
+
+  if (filter.actor && filter.actor !== "all") {
+    clauses.push("actor = ?");
+    params.push(filter.actor);
+  }
+  if (filter.entityType && filter.entityType !== "all") {
+    clauses.push("entity_type = ?");
+    params.push(filter.entityType);
+  }
+  if (filter.action && filter.action !== "all") {
+    clauses.push("action = ?");
+    params.push(filter.action);
+  }
+  if (filter.dateFrom) {
+    clauses.push("substr(created_at, 1, 10) >= ?");
+    params.push(filter.dateFrom);
+  }
+  if (filter.dateTo) {
+    clauses.push("substr(created_at, 1, 10) <= ?");
+    params.push(filter.dateTo);
+  }
+  if (filter.search?.trim()) {
+    const q = `%${filter.search.trim()}%`;
+    clauses.push("(title LIKE ? OR details LIKE ?)");
+    params.push(q, q);
+  }
+
+  const where = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
+  const limit = Math.min(5000, Math.max(1, filter.limit ?? 300));
+
+  const rows = db
+    .prepare(
+      `
+      SELECT * FROM activity_logs
+      ${where}
+      ORDER BY created_at DESC
+      LIMIT ?
+    `
+    )
+    .all(...params, limit) as RawRow[];
+
+  return rows.map(mapActivityLog);
 }
 
 // ============================================================================
@@ -208,6 +338,7 @@ export function createTask(input: {
   priority?: TaskPriority;
   tags?: string[];
   sourceEntryId?: string | null;
+  actor?: ActivityActor;
 }): Task {
   const db = getDb();
   const id = crypto.randomUUID();
@@ -236,7 +367,16 @@ export function createTask(input: {
     now
   );
 
-  return getTaskById(id)!;
+  const created = getTaskById(id)!;
+  logActivity({
+    actor: input.actor ?? "web",
+    entityType: "task",
+    entityId: created.id,
+    action: "create",
+    title: `Tarea creada: ${created.title}`,
+    details: `Fecha límite: ${created.dueDate} | Prioridad: ${created.priority} | Estado: ${created.status}`,
+  });
+  return created;
 }
 
 export function updateTask(
@@ -248,7 +388,8 @@ export function updateTask(
     status?: TaskStatus;
     priority?: TaskPriority;
     tags?: string[];
-  }
+  },
+  actor: ActivityActor = "web"
 ): Task | null {
   const existing = getTaskById(id);
   if (!existing) return null;
@@ -291,13 +432,59 @@ export function updateTask(
     id
   );
 
-  return getTaskById(id);
+  const updated = getTaskById(id)!;
+  const action: ActivityAction =
+    nextStatus === "completed" && existing.status !== "completed"
+      ? "complete"
+      : existing.status === "completed" && nextStatus !== "completed"
+        ? "reopen"
+        : "update";
+  const changes: string[] = [];
+  if (existing.status !== updated.status) {
+    changes.push(`Estado: ${existing.status} -> ${updated.status}`);
+  }
+  if (existing.priority !== updated.priority) {
+    changes.push(`Prioridad: ${existing.priority} -> ${updated.priority}`);
+  }
+  if (existing.dueDate !== updated.dueDate) {
+    changes.push(`Fecha: ${existing.dueDate} -> ${updated.dueDate}`);
+  }
+  if (existing.title !== updated.title) {
+    changes.push(`Título actualizado`);
+  }
+  logActivity({
+    actor,
+    entityType: "task",
+    entityId: updated.id,
+    action,
+    title:
+      action === "complete"
+        ? `Tarea completada: ${updated.title}`
+        : action === "reopen"
+          ? `Tarea reabierta: ${updated.title}`
+          : `Tarea actualizada: ${updated.title}`,
+    details: changes.join(" | ") || "Detalles de tarea actualizados",
+  });
+
+  return updated;
 }
 
-export function deleteTask(id: string): boolean {
+export function deleteTask(id: string, actor: ActivityActor = "web"): boolean {
+  const existing = getTaskById(id);
   const db = getDb();
   const result = db.prepare("DELETE FROM tasks WHERE id = ?").run(id);
-  return Number(result.changes) > 0;
+  const removed = Number(result.changes) > 0;
+  if (removed && existing) {
+    logActivity({
+      actor,
+      entityType: "task",
+      entityId: id,
+      action: "delete",
+      title: `Tarea eliminada: ${existing.title}`,
+      details: `Fecha límite: ${existing.dueDate} | Estado previo: ${existing.status}`,
+    });
+  }
+  return removed;
 }
 
 // ============================================================================
@@ -375,19 +562,23 @@ export function createEntry(input: {
   durationMinutes?: number | null;
   actionItems?: string;
   tags?: string[];
+  actor?: ActivityActor;
+  aiStatus?: EntryAiStatus;
 }): JournalEntry {
   const db = getDb();
   const id = crypto.randomUUID();
   const now = new Date();
   const nowIso = now.toISOString();
+  const initialAiStatus: EntryAiStatus = input.aiStatus ?? "none";
 
   db.prepare(
     `
     INSERT INTO journal_entries (
       id, entry_date, entry_time, category, title, content,
       participants, duration_minutes, action_items, tags,
+      ai_summary, ai_status, ai_model, ai_error, ai_generated_at,
       created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, '', NULL, NULL, ?, ?)
   `
   ).run(
     id,
@@ -400,11 +591,60 @@ export function createEntry(input: {
     input.durationMinutes ?? null,
     (input.actionItems ?? "").trim(),
     JSON.stringify(input.tags ?? []),
+    initialAiStatus,
     nowIso,
     nowIso
   );
 
-  return getEntryById(id)!;
+  const created = getEntryById(id)!;
+  logActivity({
+    actor: input.actor ?? "web",
+    entityType: "entry",
+    entityId: created.id,
+    action: "create",
+    title: `Anotación registrada (${created.category}): ${created.title}`,
+    details: `Fecha: ${created.entryDate} ${created.entryTime}${created.participants ? ` | Participantes: ${created.participants}` : ""}`,
+  });
+  return created;
+}
+
+export function saveEntryAiResult(
+  id: string,
+  result: {
+    status: "done" | "error";
+    summary?: string;
+    model?: string;
+    error?: string | null;
+  }
+): JournalEntry | null {
+  const existing = getEntryById(id);
+  if (!existing) return null;
+
+  const db = getDb();
+  const nowIso = new Date().toISOString();
+
+  db.prepare(
+    `
+    UPDATE journal_entries SET
+      ai_summary = ?,
+      ai_status = ?,
+      ai_model = ?,
+      ai_error = ?,
+      ai_generated_at = ?,
+      updated_at = ?
+    WHERE id = ?
+  `
+  ).run(
+    result.summary !== undefined ? result.summary.trim() : existing.aiSummary,
+    result.status,
+    result.model ?? existing.aiModel,
+    result.error ?? null,
+    result.status === "done" ? nowIso : existing.aiGeneratedAt,
+    nowIso,
+    id
+  );
+
+  return getEntryById(id);
 }
 
 export function updateEntry(
@@ -419,7 +659,8 @@ export function updateEntry(
     durationMinutes?: number | null;
     actionItems?: string;
     tags?: string[];
-  }
+  },
+  actor: ActivityActor = "web"
 ): JournalEntry | null {
   const existing = getEntryById(id);
   if (!existing) return null;
@@ -462,13 +703,34 @@ export function updateEntry(
     id
   );
 
-  return getEntryById(id);
+  const updated = getEntryById(id)!;
+  logActivity({
+    actor,
+    entityType: "entry",
+    entityId: updated.id,
+    action: "update",
+    title: `Anotación editada: ${updated.title}`,
+    details: `Categoría: ${updated.category} | Fecha: ${updated.entryDate} ${updated.entryTime}`,
+  });
+  return updated;
 }
 
-export function deleteEntry(id: string): boolean {
+export function deleteEntry(id: string, actor: ActivityActor = "web"): boolean {
+  const existing = getEntryById(id);
   const db = getDb();
   const result = db.prepare("DELETE FROM journal_entries WHERE id = ?").run(id);
-  return Number(result.changes) > 0;
+  const removed = Number(result.changes) > 0;
+  if (removed && existing) {
+    logActivity({
+      actor,
+      entityType: "entry",
+      entityId: id,
+      action: "delete",
+      title: `Anotación eliminada: ${existing.title}`,
+      details: `Categoría: ${existing.category} | Fecha: ${existing.entryDate}`,
+    });
+  }
+  return removed;
 }
 
 // ============================================================================
@@ -531,15 +793,42 @@ export function createSummaryRecord(input: {
     nowIso
   );
 
-  return getSummaryById(id)!;
+  const created = getSummaryById(id)!;
+  logActivity({
+    actor: input.triggerSource === "cron" ? "cron" : "web",
+    entityType: "summary",
+    entityId: created.id,
+    action: input.status === "success" ? "generate" : "error",
+    title:
+      input.status === "success"
+        ? `Resumen semanal generado: ${created.title}`
+        : `Error al generar resumen semanal: ${created.title}`,
+    details:
+      input.status === "success"
+        ? `Modelo: ${created.model} | Periodo: ${created.weekStart} a ${created.weekEnd} | Duración: ${Math.round(created.durationMs / 1000)}s`
+        : `Modelo: ${created.model} | Error: ${input.errorMessage ?? "Error desconocido"}`,
+  });
+  return created;
 }
 
-export function deleteSummary(id: string): boolean {
+export function deleteSummary(id: string, actor: ActivityActor = "web"): boolean {
+  const existing = getSummaryById(id);
   const db = getDb();
   const result = db
     .prepare("DELETE FROM weekly_summaries WHERE id = ?")
     .run(id);
-  return Number(result.changes) > 0;
+  const removed = Number(result.changes) > 0;
+  if (removed && existing) {
+    logActivity({
+      actor,
+      entityType: "summary",
+      entityId: id,
+      action: "delete",
+      title: `Resumen eliminado: ${existing.title}`,
+      details: `Periodo: ${existing.weekStart} a ${existing.weekEnd} | Modelo: ${existing.model}`,
+    });
+  }
+  return removed;
 }
 
 // ============================================================================
@@ -612,7 +901,7 @@ export function updateSettings(patch: {
   `
   ).run(
     patch.ollamaBaseUrl !== undefined
-      ? patch.ollamaBaseUrl.replace(/\/+$/, "")
+      ? stripTrailingSlashes(patch.ollamaBaseUrl)
       : existing.ollamaBaseUrl,
     patch.ollamaModel ?? existing.ollamaModel,
     patch.customPrompt !== undefined
@@ -658,7 +947,48 @@ export function updateSettings(patch: {
     nowIso
   );
 
-  return getSettings();
+  const saved = getSettings();
+  const isInternalStatusOnly =
+    Object.keys(patch).every(
+      (k) =>
+        k === "lastCronRunAt" ||
+        k === "lastCronStatus" ||
+        k === "lastTelegramNotifyAt" ||
+        k === "lastTelegramStatus"
+    );
+
+  if (!isInternalStatusOnly) {
+    const safeLabels: string[] = [];
+    if (patch.ollamaBaseUrl !== undefined || patch.ollamaModel !== undefined) {
+      safeLabels.push(`Ollama (${saved.ollamaModel})`);
+    }
+    if (
+      patch.cronEnabled !== undefined ||
+      patch.cronDayOfWeek !== undefined ||
+      patch.cronHour !== undefined
+    ) {
+      safeLabels.push(`Cron Semanal (${saved.cronEnabled ? "activo" : "pausado"})`);
+    }
+    if (
+      patch.telegramEnabled !== undefined ||
+      patch.telegramBotToken !== undefined ||
+      patch.telegramChatId !== undefined ||
+      patch.telegramNotifyExpiring !== undefined
+    ) {
+      safeLabels.push(
+        `Telegram (${saved.telegramEnabled ? "activo" : "inactivo"})`
+      );
+    }
+    logActivity({
+      actor: "web",
+      entityType: "settings",
+      action: "update",
+      title: "Configuración del sistema actualizada",
+      details: safeLabels.join(" | ") || "Ajustes guardados",
+    });
+  }
+
+  return saved;
 }
 
 export function getExpiringTasks(daysAhead = 2): {
@@ -708,7 +1038,7 @@ export function getPeriodDataset(weekStart: string, weekEnd: string): {
   const completedInPeriod = allTasks.filter((t) => {
     if (t.status !== "completed") return false;
     const completedDate = t.completedAt
-      ? t.completedAt.slice(0, 10)
+      ? formatLocalDate(new Date(t.completedAt))
       : t.dueDate;
     return completedDate >= weekStart && completedDate <= weekEnd;
   });
@@ -764,7 +1094,9 @@ export function getDashboardOverview(): DashboardOverview {
   const completedTotal = allTasks.filter((t) => t.status === "completed").length;
   const completedThisWeek = allTasks.filter((t) => {
     if (t.status !== "completed") return false;
-    const d = t.completedAt ? t.completedAt.slice(0, 10) : t.dueDate;
+    const d = t.completedAt
+      ? formatLocalDate(new Date(t.completedAt))
+      : t.dueDate;
     return d >= weekStart && d <= weekEnd;
   }).length;
   const overdue = allTasks.filter(

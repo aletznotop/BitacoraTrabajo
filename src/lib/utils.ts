@@ -115,3 +115,108 @@ export function formatDurationMs(ms: number): string {
   const rem = totalSec % 60;
   return `${min}m ${rem}s`;
 }
+
+export function stripTrailingSlashes(value: string): string {
+  const trimmed = value.trim();
+  let end = trimmed.length;
+  while (end > 0 && trimmed.charCodeAt(end - 1) === 47) {
+    end -= 1;
+  }
+  return trimmed.slice(0, end);
+}
+
+/**
+ * Normalizes LLM Markdown responses (e.g. DeepSeek-R1) that emit <think> blocks
+ * or mistakenly wrap the whole report inside ```markdown ... ``` fences or 4-space indentation.
+ */
+export function cleanMarkdownReport(raw: string): string {
+  // Linear-time removal of <think>...</think> blocks without backtracking regexes
+  let text = raw;
+  const lower = () => text.toLowerCase();
+  while (true) {
+    const startIdx = lower().indexOf("<think>");
+    if (startIdx === -1) break;
+    const endIdx = lower().indexOf("</think>", startIdx + 7);
+    if (endIdx === -1) {
+      text = text.slice(0, startIdx);
+      break;
+    }
+    text = text.slice(0, startIdx) + text.slice(endIdx + 8);
+  }
+  const strayClose = text.toLowerCase().indexOf("</think>");
+  if (strayClose !== -1 && text.slice(0, strayClose).trim().length === 0) {
+    text = text.slice(strayClose + 8);
+  }
+
+  // Drop leading blank lines while preserving indentation on first content line
+  const rawLines = text.split(/\r?\n/);
+  while (rawLines.length > 0 && rawLines[0].trim().length === 0) {
+    rawLines.shift();
+  }
+  while (
+    rawLines.length > 0 &&
+    rawLines[rawLines.length - 1].trim().length === 0
+  ) {
+    rawLines.pop();
+  }
+
+  // Unwrap outer fenced code block if the entire output was wrapped in ```markdown ... ```
+  if (rawLines.length >= 2) {
+    const first = rawLines[0].trim();
+    const last = rawLines[rawLines.length - 1].trim();
+    const validHeader =
+      first === "```" ||
+      first.toLowerCase() === "```markdown" ||
+      first.toLowerCase() === "```md" ||
+      first.toLowerCase() === "```text";
+    if (validHeader && last === "```") {
+      rawLines.shift();
+      rawLines.pop();
+      while (rawLines.length > 0 && rawLines[0].trim().length === 0) {
+        rawLines.shift();
+      }
+      while (
+        rawLines.length > 0 &&
+        rawLines[rawLines.length - 1].trim().length === 0
+      ) {
+        rawLines.pop();
+      }
+    }
+  }
+
+  // Dedent uniform 4+ space indentation cleanly
+  const countLeadingSpaces = (line: string): number => {
+    let n = 0;
+    while (n < line.length && (line[n] === " " || line[n] === "\t")) {
+      n += 1;
+    }
+    return n;
+  };
+
+  const nonEmpty = rawLines.filter((l) => l.trim().length > 0);
+  if (nonEmpty.length > 0) {
+    const indents = nonEmpty.map(countLeadingSpaces);
+    const minIndent = Math.min(...indents);
+    if (minIndent >= 4) {
+      return rawLines
+        .map((l) => (l.length >= minIndent ? l.slice(minIndent) : l.trimStart()))
+        .join("\n")
+        .trim();
+    }
+    if (indents.length > 1) {
+      const restMin = Math.min(...indents.slice(1));
+      if (indents[0] === 0 && restMin >= 4) {
+        return [
+          rawLines[0],
+          ...rawLines
+            .slice(1)
+            .map((l) => (l.length >= restMin ? l.slice(restMin) : l.trimStart())),
+        ]
+          .join("\n")
+          .trim();
+      }
+    }
+  }
+
+  return rawLines.join("\n").trim();
+}

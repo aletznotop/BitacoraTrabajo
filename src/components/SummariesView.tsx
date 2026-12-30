@@ -10,6 +10,7 @@ import {
   Check,
   Copy,
   Download,
+  FileDown,
   Loader2,
   RefreshCw,
   Send,
@@ -26,7 +27,7 @@ import {
 } from "@/lib/date-utils";
 import type { OllamaHealthResult } from "@/lib/ollama";
 import type { AppSettings, WeeklySummary } from "@/lib/types";
-import { cn, formatDurationMs } from "@/lib/utils";
+import { cleanMarkdownReport, cn, formatDurationMs } from "@/lib/utils";
 
 interface SummariesViewProps {
   summaries: WeeklySummary[];
@@ -40,6 +41,11 @@ interface SummariesViewProps {
   }) => Promise<WeeklySummary | null>;
   onDeleteSummary: (id: string) => Promise<void>;
   onSendSummaryToTelegram: (id: string) => Promise<void>;
+  onDownloadWeeklyPdf: (params: {
+    weekStart: string;
+    weekEnd: string;
+    summaryId?: string;
+  }) => Promise<void>;
   onRefreshOllama: () => Promise<void>;
   onOpenSettings: () => void;
 }
@@ -52,6 +58,7 @@ export function SummariesView({
   onGenerateSummary,
   onDeleteSummary,
   onSendSummaryToTelegram,
+  onDownloadWeeklyPdf,
   onRefreshOllama,
   onOpenSettings,
 }: SummariesViewProps) {
@@ -66,6 +73,7 @@ export function SummariesView({
   );
   const [generating, setGenerating] = useState(false);
   const [sendingTelegram, setSendingTelegram] = useState(false);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(
     summaries[0]?.id ?? null
   );
@@ -238,10 +246,17 @@ export function SummariesView({
         {/* Controls */}
         <div className="mt-5 grid grid-cols-1 gap-4 lg:grid-cols-12 lg:items-end">
           <div className="lg:col-span-5">
-            <label className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+            <span
+              id="summary-period-label"
+              className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300"
+            >
               Periodo a resumir
-            </label>
-            <div className="flex flex-wrap gap-1.5">
+            </span>
+            <div
+              role="group"
+              aria-labelledby="summary-period-label"
+              className="flex flex-wrap gap-1.5"
+            >
               {(
                 [
                   { id: "this_week", label: "Esta semana" },
@@ -268,6 +283,7 @@ export function SummariesView({
             <div className="mt-2.5 flex items-center gap-2">
               <input
                 type="date"
+                aria-label="Fecha inicial del periodo"
                 value={weekStart}
                 onChange={(e) => {
                   setRangePreset("custom");
@@ -278,6 +294,7 @@ export function SummariesView({
               <span className="text-xs text-zinc-400">a</span>
               <input
                 type="date"
+                aria-label="Fecha final del periodo"
                 value={weekEnd}
                 onChange={(e) => {
                   setRangePreset("custom");
@@ -289,12 +306,16 @@ export function SummariesView({
           </div>
 
           <div className="lg:col-span-4">
-            <label className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300">
+            <label
+              htmlFor="summary-ollama-model"
+              className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300"
+            >
               <Bot className="h-3.5 w-3.5" />
               Modelo de Ollama
             </label>
             {availableModels.length > 0 ? (
               <select
+                id="summary-ollama-model"
                 value={selectedModel}
                 onChange={(e) => setSelectedModel(e.target.value)}
                 className="w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-sm text-zinc-900 outline-none focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
@@ -311,6 +332,7 @@ export function SummariesView({
               </select>
             ) : (
               <input
+                id="summary-ollama-model"
                 type="text"
                 value={selectedModel}
                 onChange={(e) => setSelectedModel(e.target.value)}
@@ -320,7 +342,7 @@ export function SummariesView({
             )}
           </div>
 
-          <div className="lg:col-span-3">
+          <div className="flex flex-col gap-2 lg:col-span-3">
             <button
               type="button"
               onClick={handleGenerate}
@@ -338,6 +360,27 @@ export function SummariesView({
                   Generar resumen ahora
                 </>
               )}
+            </button>
+
+            <button
+              type="button"
+              disabled={downloadingPdf}
+              onClick={async () => {
+                setDownloadingPdf(true);
+                try {
+                  await onDownloadWeeklyPdf({ weekStart, weekEnd });
+                } finally {
+                  setDownloadingPdf(false);
+                }
+              }}
+              className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-2 text-xs font-semibold text-zinc-700 transition hover:bg-zinc-100 disabled:opacity-60 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
+            >
+              {downloadingPdf ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <FileDown className="h-3.5 w-3.5 text-rose-500" />
+              )}
+              Descargar Bitácora PDF
             </button>
           </div>
         </div>
@@ -418,7 +461,7 @@ export function SummariesView({
 
           {/* Report Viewer */}
           {activeSummary && (
-            <div className="rounded-2xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-900 lg:col-span-8">
+            <div className="min-w-0 overflow-hidden rounded-2xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-900 lg:col-span-8">
               <div className="flex flex-wrap items-start justify-between gap-3 border-b border-zinc-200 pb-4 dark:border-zinc-800">
                 <div>
                   <h3 className="text-lg font-bold text-zinc-900 dark:text-zinc-100">
@@ -436,6 +479,31 @@ export function SummariesView({
                 </div>
 
                 <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={downloadingPdf}
+                    onClick={async () => {
+                      setDownloadingPdf(true);
+                      try {
+                        await onDownloadWeeklyPdf({
+                          weekStart: activeSummary.weekStart,
+                          weekEnd: activeSummary.weekEnd,
+                          summaryId: activeSummary.id,
+                        });
+                      } finally {
+                        setDownloadingPdf(false);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-700 transition hover:bg-rose-500/15 disabled:opacity-60 dark:text-rose-300"
+                    title="Descargar esta bitácora semanal completa en PDF"
+                  >
+                    {downloadingPdf ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <FileDown className="h-3.5 w-3.5" />
+                    )}
+                    PDF
+                  </button>
                   <button
                     type="button"
                     disabled={sendingTelegram}
@@ -537,9 +605,9 @@ export function SummariesView({
               </div>
 
               {/* Rendered Markdown */}
-              <div className="markdown-report mt-6">
+              <div className="markdown-report mt-6 min-w-0 max-w-full">
                 <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                  {activeSummary.summaryMarkdown}
+                  {cleanMarkdownReport(activeSummary.summaryMarkdown)}
                 </ReactMarkdown>
               </div>
             </div>

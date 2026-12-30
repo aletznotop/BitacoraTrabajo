@@ -1,3 +1,5 @@
+import { cleanMarkdownReport, stripTrailingSlashes } from "./utils";
+
 export interface OllamaModelInfo {
   name: string;
   size: number;
@@ -14,7 +16,7 @@ export interface OllamaHealthResult {
 }
 
 function normalizeUrl(baseUrl: string): string {
-  return baseUrl.trim().replace(/\/+$/, "");
+  return stripTrailingSlashes(baseUrl);
 }
 
 export function isThinkingModel(modelName: string): boolean {
@@ -28,10 +30,7 @@ export function isThinkingModel(modelName: string): boolean {
 }
 
 export function stripThinkingTags(text: string): string {
-  return text
-    .replace(/<think>[\s\S]*?<\/think>/gi, "")
-    .replace(/^\s*<\/think>\s*/i, "")
-    .trim();
+  return cleanMarkdownReport(text);
 }
 
 export async function checkOllamaHealth(

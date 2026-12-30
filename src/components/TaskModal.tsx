@@ -137,10 +137,14 @@ export function TaskModal({
           )}
 
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+            <label
+              htmlFor="task-title"
+              className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300"
+            >
               Título *
             </label>
             <input
+              id="task-title"
               type="text"
               required
               autoFocus
@@ -153,11 +157,15 @@ export function TaskModal({
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <label className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300">
+              <label
+                htmlFor="task-due-date"
+                className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300"
+              >
                 <Calendar className="h-3.5 w-3.5" />
                 Fecha límite / objetivo *
               </label>
               <input
+                id="task-due-date"
                 type="date"
                 required
                 value={dueDate}
@@ -167,11 +175,18 @@ export function TaskModal({
             </div>
 
             <div>
-              <label className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300">
+              <span
+                id="task-priority-label"
+                className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300"
+              >
                 <Flag className="h-3.5 w-3.5" />
                 Prioridad
-              </label>
-              <div className="grid grid-cols-3 gap-1.5">
+              </span>
+              <div
+                role="group"
+                aria-labelledby="task-priority-label"
+                className="grid grid-cols-3 gap-1.5"
+              >
                 {(
                   [
                     { value: "low", label: "Baja" },
@@ -198,10 +213,14 @@ export function TaskModal({
           </div>
 
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+            <label
+              htmlFor="task-description"
+              className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300"
+            >
               Descripción
             </label>
             <textarea
+              id="task-description"
               rows={4}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
@@ -212,10 +231,14 @@ export function TaskModal({
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <label className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+              <label
+                htmlFor="task-status"
+                className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300"
+              >
                 Estado
               </label>
               <select
+                id="task-status"
                 value={status}
                 onChange={(e) => setStatus(e.target.value as TaskStatus)}
                 className="w-full rounded-xl border border-zinc-300 bg-white px-3.5 py-2.5 text-sm text-zinc-900 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
@@ -227,11 +250,15 @@ export function TaskModal({
             </div>
 
             <div>
-              <label className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300">
+              <label
+                htmlFor="task-tags"
+                className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300"
+              >
                 <Tag className="h-3.5 w-3.5" />
                 Etiquetas (separadas por coma)
               </label>
               <input
+                id="task-tags"
                 type="text"
                 value={tagsInput}
                 onChange={(e) => setTagsInput(e.target.value)}

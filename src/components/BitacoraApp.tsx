@@ -11,6 +11,7 @@ import {
   NotebookPen,
   Plus,
   RefreshCw,
+  ScrollText,
   Settings,
   Sparkles,
   Sun,
@@ -19,6 +20,7 @@ import {
 import { formatLocalDate } from "@/lib/date-utils";
 import type { OllamaHealthResult } from "@/lib/ollama";
 import type {
+  ActivityLog,
   AppSettings,
   DashboardOverview,
   EntryCategory,
@@ -31,12 +33,19 @@ import { cn } from "@/lib/utils";
 import { DashboardView } from "./DashboardView";
 import { EntryModal, type EntryFormValues } from "./EntryModal";
 import { JournalView } from "./JournalView";
+import { LogsView } from "./LogsView";
 import { SettingsView } from "./SettingsView";
 import { SummariesView } from "./SummariesView";
 import { TaskModal, type TaskFormValues } from "./TaskModal";
 import { TasksView } from "./TasksView";
 
-type TabId = "dashboard" | "tasks" | "journal" | "summaries" | "settings";
+type TabId =
+  | "dashboard"
+  | "tasks"
+  | "journal"
+  | "summaries"
+  | "logs"
+  | "settings";
 
 interface ToastMessage {
   id: number;
@@ -53,6 +62,7 @@ const NAV_ITEMS: Array<{
   { id: "tasks", label: "Tareas pendientes", icon: CheckSquare },
   { id: "journal", label: "Bitácora diaria", icon: NotebookPen },
   { id: "summaries", label: "Resúmenes IA", icon: Sparkles },
+  { id: "logs", label: "Actividad / Logs", icon: ScrollText },
   { id: "settings", label: "Ajustes & Cron", icon: Settings },
 ];
 
@@ -65,6 +75,7 @@ export function BitacoraApp() {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [entries, setEntries] = useState<JournalEntry[]>([]);
   const [summaries, setSummaries] = useState<WeeklySummary[]>([]);
+  const [logs, setLogs] = useState<ActivityLog[]>([]);
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [nextCronRunIso, setNextCronRunIso] = useState<string | null>(null);
   const [ollamaHealth, setOllamaHealth] = useState<OllamaHealthResult | null>(
@@ -128,13 +139,15 @@ export function BitacoraApp() {
     else setRefreshing(true);
 
     try {
-      const [ovRes, tasksRes, entriesRes, sumRes, setRes] = await Promise.all([
-        fetch("/api/overview", { cache: "no-store" }),
-        fetch("/api/tasks", { cache: "no-store" }),
-        fetch("/api/entries", { cache: "no-store" }),
-        fetch("/api/summaries", { cache: "no-store" }),
-        fetch("/api/settings", { cache: "no-store" }),
-      ]);
+      const [ovRes, tasksRes, entriesRes, sumRes, setRes, logsRes] =
+        await Promise.all([
+          fetch("/api/overview", { cache: "no-store" }),
+          fetch("/api/tasks", { cache: "no-store" }),
+          fetch("/api/entries", { cache: "no-store" }),
+          fetch("/api/summaries", { cache: "no-store" }),
+          fetch("/api/settings", { cache: "no-store" }),
+          fetch("/api/logs?limit=300", { cache: "no-store" }),
+        ]);
 
       if (ovRes.ok) setOverview(await ovRes.json());
       if (tasksRes.ok) {
@@ -154,6 +167,10 @@ export function BitacoraApp() {
         setSettings(data.settings ?? null);
         setNextCronRunIso(data.nextCronRunIso ?? null);
       }
+      if (logsRes.ok) {
+        const data = await logsRes.json();
+        setLogs(data.logs ?? []);
+      }
     } catch {
       showToast("Error al sincronizar los datos locales.", "error");
     } finally {
@@ -166,6 +183,31 @@ export function BitacoraApp() {
     loadAll(false);
     checkOllama().catch(() => {});
   }, [loadAll, checkOllama]);
+
+  // Poll quietly every 4s while any meeting/express call has an AI summary running in background
+  const hasPendingEntryAi = entries.some((e) => e.aiStatus === "pending");
+  useEffect(() => {
+    if (!hasPendingEntryAi) return;
+    const timer = setInterval(async () => {
+      try {
+        const [entriesRes, logsRes] = await Promise.all([
+          fetch("/api/entries", { cache: "no-store" }),
+          fetch("/api/logs?limit=300", { cache: "no-store" }),
+        ]);
+        if (entriesRes.ok) {
+          const data = await entriesRes.json();
+          setEntries(data.entries ?? []);
+        }
+        if (logsRes.ok) {
+          const data = await logsRes.json();
+          setLogs(data.logs ?? []);
+        }
+      } catch {
+        // ignore transient polling errors
+      }
+    }, 4000);
+    return () => clearInterval(timer);
+  }, [hasPendingEntryAi]);
 
   // --- Task Handlers ---
   async function handleSaveTask(values: TaskFormValues, taskId?: string) {
@@ -225,7 +267,16 @@ export function BitacoraApp() {
     if (!res.ok) {
       throw new Error(data.error || "No se pudo guardar la anotación.");
     }
-    showToast(entryId ? "Anotación actualizada" : "Anotación guardada");
+    const isAutoAi =
+      !entryId &&
+      (values.category === "meeting" || values.category === "express_call");
+    showToast(
+      entryId
+        ? "Anotación actualizada"
+        : isAutoAi
+          ? "Anotación guardada · Ollama está resumiendo en segundo plano"
+          : "Anotación guardada"
+    );
     await loadAll(true);
   }
 
@@ -311,6 +362,43 @@ export function BitacoraApp() {
       return;
     }
     showToast("Resumen enviado a tu Telegram");
+    await loadAll(true);
+  }
+
+  async function handleDownloadWeeklyPdf(params: {
+    weekStart: string;
+    weekEnd: string;
+    summaryId?: string;
+  }) {
+    try {
+      const url = params.summaryId
+        ? `/api/summaries/${params.summaryId}/pdf`
+        : `/api/reports/weekly-pdf?weekStart=${encodeURIComponent(
+            params.weekStart
+          )}&weekEnd=${encodeURIComponent(params.weekEnd)}`;
+
+      const res = await fetch(url, { cache: "no-store" });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || "No se pudo generar el PDF semanal.");
+      }
+
+      const blob = await res.blob();
+      const objUrl = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = objUrl;
+      a.download = `bitacora-semanal-${params.weekStart}-a-${params.weekEnd}.pdf`;
+      a.click();
+      URL.revokeObjectURL(objUrl);
+
+      showToast("Bitácora semanal descargada en PDF");
+      await loadAll(true);
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : "Error descargando el PDF.",
+        "error"
+      );
+    }
   }
 
   // --- Settings Handlers ---
@@ -443,7 +531,9 @@ export function BitacoraApp() {
       {/* Mobile Sidebar Drawer */}
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-50 flex lg:hidden">
-          <div
+          <button
+            type="button"
+            aria-label="Cerrar menú lateral"
             className="fixed inset-0 bg-black/50 backdrop-blur-xs"
             onClick={() => setMobileMenuOpen(false)}
           />
@@ -595,6 +685,7 @@ export function BitacoraApp() {
               }}
               onDeleteEntry={handleDeleteEntry}
               onConvertEntryToTask={handleConvertEntryToTask}
+              onDownloadWeeklyPdf={handleDownloadWeeklyPdf}
             />
           )}
 
@@ -607,8 +698,18 @@ export function BitacoraApp() {
               onGenerateSummary={handleGenerateSummary}
               onDeleteSummary={handleDeleteSummary}
               onSendSummaryToTelegram={handleSendSummaryToTelegram}
+              onDownloadWeeklyPdf={handleDownloadWeeklyPdf}
               onRefreshOllama={() => checkOllama().then(() => {})}
               onOpenSettings={() => setActiveTab("settings")}
+            />
+          )}
+
+          {activeTab === "logs" && (
+            <LogsView
+              logs={logs}
+              loading={loading}
+              onRefresh={() => loadAll(true)}
+              onNotifyToast={showToast}
             />
           )}
 

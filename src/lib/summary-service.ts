@@ -57,6 +57,7 @@ export function buildWeeklySummaryPrompts(params: {
     "## 4. Qué Falta por Realizar (Pendientes y Riesgos)",
     "## 5. Prioridades Sugeridas para la Próxima Semana",
     "Sé conciso, directo y fiel únicamente a la información proporcionada. No inventes datos ni tareas inexistentes. Si falta información en alguna sección, indícalo brevemente.",
+    "IMPORTANTE: Responde directamente en Markdown plano sin envolver la respuesta en bloques de código (no uses ```markdown) ni sangrar los encabezados con espacios.",
     params.customPrompt?.trim()
       ? `\nInstrucciones adicionales del usuario:\n${params.customPrompt.trim()}`
       : "",
@@ -180,7 +181,7 @@ export async function generateWeeklySummary(options?: {
         settings.telegramChatId
       ) {
         try {
-          await sendWeeklySummaryToTelegram(summary);
+          await sendWeeklySummaryToTelegram(summary, "cron");
           console.info(
             `[Bitácora Telegram] Resumen semanal enviado automáticamente (id=${summary.id}).`
           );
