@@ -27,6 +27,7 @@ import {
 import { buildActivityLogsExcel } from "@/lib/excel-export";
 import {
   buildEntrySummaryPrompts,
+  precheckOllamaForEntry,
   shouldAutoSummarizeEntry,
 } from "@/lib/entry-ai-service";
 import { isThinkingModel, stripThinkingTags } from "@/lib/ollama";
@@ -317,12 +318,36 @@ describe("Bitácora — Core Repositories & Weekly Summary", () => {
       "Revisamos cancelaciones en POS y validación de reembolsos."
     );
 
-    // Updating the entry later must NOT retrigger AI or wipe the AI summary
+    // Updating the entry later must NOT retrigger AI or wipe the AI summary,
+    // and allows editing aiSummary and content independently
     const updated = updateEntry(entry.id, {
       content: "Revisamos cancelaciones en POS, reembolsos y notas de crédito.",
+      aiSummary: "### Síntesis editada\nSe validaron cancelaciones, reembolsos y notas de crédito.",
     });
     expect(updated?.aiStatus).toBe("done");
-    expect(updated?.aiSummary).toContain("Síntesis");
+    expect(updated?.aiSummary).toContain("Síntesis editada");
     expect(updated?.content).toContain("notas de crédito");
+  });
+
+  it("saves skipped status when Ollama is offline and pre-check reports unavailable", async () => {
+    const skipped = createEntry({
+      entryDate: "2026-12-30",
+      entryTime: "16:00",
+      category: "meeting",
+      title: "Reunión sin Ollama corriendo",
+      content: "Anotaciones directas guardadas sin análisis.",
+      aiStatus: "skipped",
+      aiError: "Ollama no está corriendo en http://127.0.0.1:19999.",
+    });
+
+    expect(skipped.aiStatus).toBe("skipped");
+    expect(skipped.aiError).toContain("Ollama no está corriendo");
+    expect(skipped.aiSummary).toBe("");
+
+    // Point settings to an unreachable localhost port to test fast precheck failure
+    updateSettings({ ollamaBaseUrl: "http://127.0.0.1:19999" });
+    const precheck = await precheckOllamaForEntry();
+    expect(precheck.available).toBe(false);
+    expect(precheck.reason).toBeTruthy();
   });
 });

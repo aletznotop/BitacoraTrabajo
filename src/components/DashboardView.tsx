@@ -3,11 +3,13 @@
 import { useState } from "react";
 import {
   AlertCircle,
+  AlertTriangle,
   ArrowRight,
   CalendarClock,
   CheckCircle2,
   Circle,
   Clock,
+  Loader2,
   NotebookPen,
   PhoneCall,
   Plus,
@@ -24,6 +26,7 @@ import {
 } from "@/lib/date-utils";
 import type { DashboardOverview, EntryCategory, Task } from "@/lib/types";
 import {
+  cleanMarkdownReport,
   cn,
   ENTRY_CATEGORY_META,
   TASK_PRIORITY_META,
@@ -512,14 +515,40 @@ export function DashboardView({
                       )}
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span
-                          className={cn(
-                            "rounded-md border px-2 py-0.5 text-[11px] font-medium",
-                            meta.badgeClass
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={cn(
+                              "rounded-md border px-2 py-0.5 text-[11px] font-medium",
+                              meta.badgeClass
+                            )}
+                          >
+                            {meta.label}
+                          </span>
+                          {entry.aiStatus === "done" && entry.aiSummary && (
+                            <span className="inline-flex items-center gap-1 rounded-md bg-indigo-500/12 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 dark:text-indigo-300">
+                              <Sparkles className="h-2.5 w-2.5" />
+                              IA
+                            </span>
                           )}
-                        >
-                          {meta.label}
-                        </span>
+                          {entry.aiStatus === "pending" && (
+                            <span className="inline-flex items-center gap-1 rounded-md bg-indigo-500/12 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 dark:text-indigo-300">
+                              <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                              Analizando
+                            </span>
+                          )}
+                          {entry.aiStatus === "skipped" && (
+                            <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/12 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">
+                              <AlertTriangle className="h-2.5 w-2.5" />
+                              Sin IA
+                            </span>
+                          )}
+                          {entry.aiStatus === "error" && (
+                            <span className="inline-flex items-center gap-1 rounded-md bg-rose-500/12 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700 dark:text-rose-300">
+                              <AlertCircle className="h-2.5 w-2.5" />
+                              Error IA
+                            </span>
+                          )}
+                        </div>
                         <span className="font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
                           {formatShortDateEs(entry.entryDate)} · {entry.entryTime}
                         </span>
@@ -528,7 +557,12 @@ export function DashboardView({
                         {entry.title}
                       </h4>
                       <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-zinc-600 dark:text-zinc-400">
-                        {entry.content}
+                        {entry.aiStatus === "done" && entry.aiSummary
+                          ? cleanMarkdownReport(entry.aiSummary).replace(
+                              /[#*`>]/g,
+                              ""
+                            )
+                          : entry.content}
                       </p>
                       {entry.participants && (
                         <p className="mt-2 text-[11px] text-zinc-500 dark:text-zinc-400">

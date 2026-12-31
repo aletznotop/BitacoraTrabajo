@@ -5,15 +5,20 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
   AlertCircle,
+  AlertTriangle,
   CheckSquare,
+  ChevronDown,
+  ChevronUp,
   Edit3,
   FileDown,
+  FileText,
   Lightbulb,
   ListChecks,
   Loader2,
   NotebookPen,
   PhoneCall,
   Plus,
+  RefreshCw,
   Search,
   Send,
   Sparkles,
@@ -38,6 +43,7 @@ interface JournalViewProps {
   onOpenNewEntry: (category?: EntryCategory) => void;
   onEditEntry: (entry: JournalEntry) => void;
   onDeleteEntry: (entry: JournalEntry) => Promise<void>;
+  onRetryEntryAi: (entry: JournalEntry) => Promise<void>;
   onConvertEntryToTask: (entry: JournalEntry) => void;
   onDownloadWeeklyPdf: (params: {
     weekStart: string;
@@ -64,6 +70,7 @@ export function JournalView({
   onOpenNewEntry,
   onEditEntry,
   onDeleteEntry,
+  onRetryEntryAi,
   onConvertEntryToTask,
   onDownloadWeeklyPdf,
 }: JournalViewProps) {
@@ -71,6 +78,10 @@ export function JournalView({
     "all"
   );
   const [search, setSearch] = useState("");
+  const [expandedOriginals, setExpandedOriginals] = useState<
+    Record<string, boolean>
+  >({});
+  const [retryingId, setRetryingId] = useState<string | null>(null);
 
   // Quick inline composer state
   const [quickCategory, setQuickCategory] = useState<EntryCategory>("daily");
@@ -90,7 +101,7 @@ export function JournalView({
         return false;
       }
       if (q) {
-        const hay = `${entry.title} ${entry.content} ${entry.participants} ${entry.actionItems} ${entry.tags.join(" ")}`.toLowerCase();
+        const hay = `${entry.title} ${entry.content} ${entry.aiSummary ?? ""} ${entry.participants} ${entry.actionItems} ${entry.tags.join(" ")}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -233,8 +244,8 @@ export function JournalView({
               {isCallOrMeeting ? (
                 <span className="inline-flex items-center gap-1.5 text-indigo-600 dark:text-indigo-400">
                   <Sparkles className="h-3.5 w-3.5" />
-                  Al guardar, Ollama generará automáticamente un resumen mejorado
-                  en segundo plano ({today}).
+                  Al guardar, se verificará si Ollama está corriendo para
+                  generar un resumen mejorado en segundo plano ({today}).
                 </span>
               ) : (
                 `Se guarda automáticamente con fecha y hora actual (${today}).`
@@ -424,9 +435,69 @@ export function JournalView({
                         {entry.title}
                       </h4>
 
-                      <p className="mt-1.5 whitespace-pre-line text-sm leading-relaxed text-zinc-600 dark:text-zinc-300">
-                        {entry.content}
-                      </p>
+                      {entry.aiStatus === "done" && entry.aiSummary ? (
+                        <div className="mt-3 space-y-2.5">
+                          <div className="min-w-0 overflow-hidden rounded-xl border border-indigo-500/25 bg-indigo-500/6 p-4 dark:bg-indigo-500/10">
+                            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold tracking-wider text-indigo-700 uppercase dark:text-indigo-300">
+                                <Sparkles className="h-3.5 w-3.5" />
+                                Mejorado con Ollama
+                              </span>
+                              {entry.aiModel && (
+                                <span className="rounded-md bg-indigo-500/15 px-2 py-0.5 font-mono text-[10px] font-medium text-indigo-700 dark:text-indigo-300">
+                                  {entry.aiModel}
+                                </span>
+                              )}
+                            </div>
+                            <div className="markdown-report text-sm">
+                              <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                                {cleanMarkdownReport(entry.aiSummary)}
+                              </ReactMarkdown>
+                            </div>
+                          </div>
+
+                          <div>
+                            <button
+                              type="button"
+                              aria-expanded={Boolean(
+                                expandedOriginals[entry.id]
+                              )}
+                              onClick={() =>
+                                setExpandedOriginals((prev) => ({
+                                  ...prev,
+                                  [entry.id]: !prev[entry.id],
+                                }))
+                              }
+                              className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+                            >
+                              <FileText className="h-3.5 w-3.5" />
+                              {expandedOriginals[entry.id]
+                                ? "Ocultar nota original"
+                                : "Ver nota original"}
+                              {expandedOriginals[entry.id] ? (
+                                <ChevronUp className="h-3.5 w-3.5" />
+                              ) : (
+                                <ChevronDown className="h-3.5 w-3.5" />
+                              )}
+                            </button>
+
+                            {expandedOriginals[entry.id] && (
+                              <div className="mt-2 rounded-xl border border-zinc-200/80 bg-zinc-50 p-3.5 dark:border-zinc-800 dark:bg-zinc-950/70">
+                                <p className="mb-1 text-[11px] font-semibold tracking-wider text-zinc-500 uppercase dark:text-zinc-400">
+                                  Nota original escrita por ti
+                                </p>
+                                <p className="whitespace-pre-line text-xs leading-relaxed text-zinc-600 dark:text-zinc-300">
+                                  {entry.content}
+                                </p>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      ) : (
+                        <p className="mt-1.5 whitespace-pre-line text-sm leading-relaxed text-zinc-600 dark:text-zinc-300">
+                          {entry.content}
+                        </p>
+                      )}
 
                       {entry.actionItems && (
                         <div className="mt-3.5 rounded-xl border border-zinc-200/80 bg-zinc-50 p-3 dark:border-zinc-800 dark:bg-zinc-950/70">
@@ -445,39 +516,84 @@ export function JournalView({
                           <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
                           <span>
                             Ollama está generando un resumen mejorado en segundo
-                            plano...
+                            plano... Te avisaremos aquí cuando termine.
                           </span>
                         </div>
                       )}
 
-                      {entry.aiStatus === "done" && entry.aiSummary && (
-                        <div className="mt-3.5 min-w-0 overflow-hidden rounded-xl border border-indigo-500/25 bg-indigo-500/6 p-4 dark:bg-indigo-500/10">
-                          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold tracking-wider text-indigo-700 uppercase dark:text-indigo-300">
-                              <Sparkles className="h-3.5 w-3.5" />
-                              Resumen mejorado con Ollama
-                            </span>
-                            {entry.aiModel && (
-                              <span className="rounded-md bg-indigo-500/15 px-2 py-0.5 font-mono text-[10px] font-medium text-indigo-700 dark:text-indigo-300">
-                                {entry.aiModel}
+                      {entry.aiStatus === "skipped" && (
+                        <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-300">
+                          <div className="flex items-start gap-2">
+                            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                            <div>
+                              <span className="font-semibold">
+                                Guardada sin análisis — Ollama no estaba corriendo.
                               </span>
+                              {entry.aiError && (
+                                <p className="mt-0.5 text-[11px] opacity-90">
+                                  {entry.aiError}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={retryingId === entry.id}
+                            onClick={async () => {
+                              setRetryingId(entry.id);
+                              try {
+                                await onRetryEntryAi(entry);
+                              } finally {
+                                setRetryingId(null);
+                              }
+                            }}
+                            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-amber-500/40 bg-white/80 px-2.5 py-1.5 text-[11px] font-semibold text-amber-900 transition hover:bg-white disabled:opacity-50 dark:bg-zinc-900/70 dark:text-amber-200 dark:hover:bg-zinc-900"
+                          >
+                            {retryingId === entry.id ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <Sparkles className="h-3 w-3" />
                             )}
-                          </div>
-                          <div className="markdown-report text-xs">
-                            <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                              {cleanMarkdownReport(entry.aiSummary)}
-                            </ReactMarkdown>
-                          </div>
+                            Analizar ahora
+                          </button>
                         </div>
                       )}
 
-                      {entry.aiStatus === "error" && entry.aiError && (
-                        <div className="mt-3.5 flex items-start gap-2 rounded-xl border border-amber-500/25 bg-amber-500/8 px-3.5 py-2 text-[11px] text-amber-800 dark:text-amber-300">
-                          <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                          <span>
-                            No se pudo generar el resumen automático con Ollama:{" "}
-                            {entry.aiError}
-                          </span>
+                      {entry.aiStatus === "error" && (
+                        <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-700 dark:text-rose-300">
+                          <div className="flex items-start gap-2">
+                            <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                            <div>
+                              <span className="font-semibold">
+                                Error al generar el resumen con Ollama.
+                              </span>
+                              {entry.aiError && (
+                                <p className="mt-0.5 text-[11px] opacity-90">
+                                  {entry.aiError}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={retryingId === entry.id}
+                            onClick={async () => {
+                              setRetryingId(entry.id);
+                              try {
+                                await onRetryEntryAi(entry);
+                              } finally {
+                                setRetryingId(null);
+                              }
+                            }}
+                            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-rose-500/40 bg-white/80 px-2.5 py-1.5 text-[11px] font-semibold text-rose-800 transition hover:bg-white disabled:opacity-50 dark:bg-zinc-900/70 dark:text-rose-200 dark:hover:bg-zinc-900"
+                          >
+                            {retryingId === entry.id ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <RefreshCw className="h-3 w-3" />
+                            )}
+                            Reintentar análisis
+                          </button>
                         </div>
                       )}
 

@@ -564,12 +564,14 @@ export function createEntry(input: {
   tags?: string[];
   actor?: ActivityActor;
   aiStatus?: EntryAiStatus;
+  aiError?: string | null;
 }): JournalEntry {
   const db = getDb();
   const id = crypto.randomUUID();
   const now = new Date();
   const nowIso = now.toISOString();
   const initialAiStatus: EntryAiStatus = input.aiStatus ?? "none";
+  const initialAiError: string | null = input.aiError ?? null;
 
   db.prepare(
     `
@@ -578,7 +580,7 @@ export function createEntry(input: {
       participants, duration_minutes, action_items, tags,
       ai_summary, ai_status, ai_model, ai_error, ai_generated_at,
       created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, '', NULL, NULL, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, '', ?, NULL, ?, ?)
   `
   ).run(
     id,
@@ -592,6 +594,7 @@ export function createEntry(input: {
     (input.actionItems ?? "").trim(),
     JSON.stringify(input.tags ?? []),
     initialAiStatus,
+    initialAiError,
     nowIso,
     nowIso
   );
@@ -611,7 +614,7 @@ export function createEntry(input: {
 export function saveEntryAiResult(
   id: string,
   result: {
-    status: "done" | "error";
+    status: "pending" | "done" | "skipped" | "error";
     summary?: string;
     model?: string;
     error?: string | null;
@@ -638,7 +641,7 @@ export function saveEntryAiResult(
     result.summary !== undefined ? result.summary.trim() : existing.aiSummary,
     result.status,
     result.model ?? existing.aiModel,
-    result.error ?? null,
+    result.error !== undefined ? result.error : null,
     result.status === "done" ? nowIso : existing.aiGeneratedAt,
     nowIso,
     id
@@ -659,6 +662,7 @@ export function updateEntry(
     durationMinutes?: number | null;
     actionItems?: string;
     tags?: string[];
+    aiSummary?: string;
   },
   actor: ActivityActor = "web"
 ): JournalEntry | null {
@@ -680,6 +684,7 @@ export function updateEntry(
       duration_minutes = ?,
       action_items = ?,
       tags = ?,
+      ai_summary = ?,
       updated_at = ?
     WHERE id = ?
   `
@@ -699,6 +704,7 @@ export function updateEntry(
       ? patch.actionItems.trim()
       : existing.actionItems,
     JSON.stringify(patch.tags ?? existing.tags),
+    patch.aiSummary !== undefined ? patch.aiSummary.trim() : existing.aiSummary,
     nowIso,
     id
   );

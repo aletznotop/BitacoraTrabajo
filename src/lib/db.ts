@@ -34,7 +34,7 @@ function initializeSchema(db: DatabaseSync): void {
       action_items TEXT NOT NULL DEFAULT '',
       tags TEXT NOT NULL DEFAULT '[]',
       ai_summary TEXT NOT NULL DEFAULT '',
-      ai_status TEXT NOT NULL DEFAULT 'none' CHECK (ai_status IN ('none', 'pending', 'done', 'error')),
+      ai_status TEXT NOT NULL DEFAULT 'none' CHECK (ai_status IN ('none', 'pending', 'done', 'skipped', 'error')),
       ai_model TEXT NOT NULL DEFAULT '',
       ai_error TEXT NULL,
       ai_generated_at TEXT NULL,

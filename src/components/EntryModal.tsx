@@ -8,6 +8,7 @@ import {
   ListChecks,
   NotebookPen,
   PhoneCall,
+  Sparkles,
   Tag,
   Timer,
   Users,
@@ -23,6 +24,7 @@ export interface EntryFormValues {
   category: EntryCategory;
   title: string;
   content: string;
+  aiSummary?: string;
   participants: string;
   durationMinutes: number | null;
   actionItems: string;
@@ -60,6 +62,7 @@ export function EntryModal({
   const [entryTime, setEntryTime] = useState(formatLocalTime());
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
+  const [aiSummary, setAiSummary] = useState("");
   const [participants, setParticipants] = useState("");
   const [durationMinutes, setDurationMinutes] = useState("");
   const [actionItems, setActionItems] = useState("");
@@ -76,6 +79,7 @@ export function EntryModal({
       setEntryTime(editingEntry.entryTime);
       setTitle(editingEntry.title);
       setContent(editingEntry.content);
+      setAiSummary(editingEntry.aiSummary ?? "");
       setParticipants(editingEntry.participants);
       setDurationMinutes(
         editingEntry.durationMinutes != null
@@ -90,6 +94,7 @@ export function EntryModal({
       setEntryTime(formatLocalTime());
       setTitle("");
       setContent("");
+      setAiSummary("");
       setParticipants("");
       setDurationMinutes(defaultCategory === "express_call" ? "10" : "");
       setActionItems("");
@@ -101,6 +106,9 @@ export function EntryModal({
 
   const isCallOrMeeting =
     category === "meeting" || category === "express_call";
+  const hasAiSummary = Boolean(
+    editingEntry && (editingEntry.aiSummary || editingEntry.aiStatus === "done")
+  );
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -129,6 +137,7 @@ export function EntryModal({
           category,
           title: title.trim(),
           content: content.trim(),
+          ...(hasAiSummary ? { aiSummary: aiSummary.trim() } : {}),
           participants: participants.trim(),
           durationMinutes:
             parsedDuration && !Number.isNaN(parsedDuration) && parsedDuration > 0
@@ -326,16 +335,45 @@ export function EntryModal({
             </div>
           )}
 
+          {hasAiSummary && (
+            <div>
+              <label
+                htmlFor="entry-ai-summary"
+                className="mb-1.5 flex items-center justify-between gap-2 text-xs font-medium text-indigo-700 dark:text-indigo-300"
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <Sparkles className="h-3.5 w-3.5" />
+                  Resumen mejorado con Ollama (Markdown)
+                </span>
+                {editingEntry?.aiModel && (
+                  <span className="rounded-md bg-indigo-500/12 px-2 py-0.5 font-mono text-[10px]">
+                    {editingEntry.aiModel}
+                  </span>
+                )}
+              </label>
+              <textarea
+                id="entry-ai-summary"
+                rows={7}
+                value={aiSummary}
+                onChange={(e) => setAiSummary(e.target.value)}
+                placeholder="Resumen generado por Ollama..."
+                className="w-full resize-y rounded-xl border border-indigo-500/35 bg-indigo-500/4 px-3.5 py-2.5 text-sm text-zinc-900 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 dark:border-indigo-500/35 dark:bg-zinc-950 dark:text-zinc-100"
+              />
+            </div>
+          )}
+
           <div>
             <label
               htmlFor="entry-content"
               className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300"
             >
-              Anotaciones / Detalle *
+              {hasAiSummary
+                ? "Nota original escrita por ti *"
+                : "Anotaciones / Detalle *"}
             </label>
             <textarea
               id="entry-content"
-              rows={5}
+              rows={hasAiSummary ? 4 : 5}
               required
               value={content}
               onChange={(e) => setContent(e.target.value)}
@@ -383,9 +421,16 @@ export function EntryModal({
           {!editingEntry && isCallOrMeeting && (
             <div className="rounded-xl border border-indigo-500/25 bg-indigo-500/8 px-3.5 py-2.5 text-xs text-indigo-700 dark:bg-indigo-500/10 dark:text-indigo-300">
               Al guardar esta {category === "meeting" ? "reunión" : "llamada express"}{" "}
-              por primera vez, Ollama generará automáticamente un resumen
-              mejorado en segundo plano. Si la editas después, tus cambios se
-              guardarán sin volver a invocar a Ollama.
+              por primera vez, se verificará si Ollama está corriendo para
+              generar un resumen mejorado en segundo plano. Si Ollama está
+              apagado, se guardará sin análisis y podrás analizarla después.
+            </div>
+          )}
+
+          {editingEntry && isCallOrMeeting && (
+            <div className="rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-xs text-zinc-600 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-400">
+              Tus cambios manuales se guardarán directamente sin volver a
+              ejecutar Ollama en segundo plano.
             </div>
           )}
 

@@ -67,7 +67,13 @@ export interface Task {
   updatedAt: string;
 }
 
-export const ENTRY_AI_STATUSES = ["none", "pending", "done", "error"] as const;
+export const ENTRY_AI_STATUSES = [
+  "none",
+  "pending",
+  "done",
+  "skipped",
+  "error",
+] as const;
 export type EntryAiStatus = (typeof ENTRY_AI_STATUSES)[number];
 
 export interface JournalEntry {
@@ -226,6 +232,7 @@ export const updateEntrySchema = z.object({
   durationMinutes: z.number().int().min(1).max(600).nullable().optional(),
   actionItems: z.string().trim().max(4000).optional(),
   tags: z.array(z.string().trim().min(1).max(32)).max(10).optional(),
+  aiSummary: z.string().trim().max(12000).optional(),
 });
 
 export const generateSummarySchema = z.object({

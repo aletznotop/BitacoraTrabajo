@@ -1,9 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
+  precheckOllamaForEntry,
   shouldAutoSummarizeEntry,
   summarizeEntryInBackground,
+  type OllamaPrecheckResult,
 } from "@/lib/entry-ai-service";
-import { createEntry, listEntries } from "@/lib/repositories";
+import { createEntry, listEntries, logActivity } from "@/lib/repositories";
 import { createEntrySchema, type EntryCategory } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -44,17 +46,42 @@ export async function POST(request: NextRequest) {
     }
 
     const autoAi = shouldAutoSummarizeEntry(parsed.data.category);
-    const entry = createEntry({
-      ...parsed.data,
-      aiStatus: autoAi ? "pending" : "none",
-    });
+    let aiPrecheck: OllamaPrecheckResult | null = null;
+    let initialAiStatus: "none" | "pending" | "skipped" = "none";
+    let initialAiError: string | null = null;
 
     if (autoAi) {
-      // Fire-and-forget in background ONLY on initial creation (never on PATCH updates)
-      void summarizeEntryInBackground(entry.id);
+      aiPrecheck = await precheckOllamaForEntry();
+      if (aiPrecheck.available) {
+        initialAiStatus = "pending";
+      } else {
+        initialAiStatus = "skipped";
+        initialAiError =
+          aiPrecheck.reason || "Ollama no está corriendo en este momento.";
+      }
     }
 
-    return NextResponse.json({ entry }, { status: 201 });
+    const entry = createEntry({
+      ...parsed.data,
+      aiStatus: initialAiStatus,
+      aiError: initialAiError,
+    });
+
+    if (autoAi && aiPrecheck?.available) {
+      // Fire-and-forget in background ONLY on initial creation (never on PATCH updates)
+      void summarizeEntryInBackground(entry.id, aiPrecheck.model);
+    } else if (autoAi && aiPrecheck && !aiPrecheck.available) {
+      logActivity({
+        actor: "system",
+        entityType: "entry",
+        entityId: entry.id,
+        action: "notify",
+        title: `Guardada sin análisis IA (Ollama no disponible): ${entry.title}`,
+        details: aiPrecheck.reason || "Ollama desconectado",
+      });
+    }
+
+    return NextResponse.json({ entry, aiPrecheck }, { status: 201 });
   } catch (error) {
     console.error("POST /api/entries error:", error);
     return NextResponse.json(

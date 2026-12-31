@@ -1,4 +1,4 @@
-import { generateWithOllama } from "./ollama";
+import { checkOllamaHealth, generateWithOllama } from "./ollama";
 import {
   getEntryById,
   getSettings,
@@ -12,8 +12,53 @@ const AUTO_SUMMARY_CATEGORIES = new Set<EntryCategory>([
   "express_call",
 ]);
 
+export interface OllamaPrecheckResult {
+  available: boolean;
+  baseUrl: string;
+  model: string;
+  reason?: string;
+}
+
 export function shouldAutoSummarizeEntry(category: EntryCategory): boolean {
   return AUTO_SUMMARY_CATEGORIES.has(category);
+}
+
+/**
+ * Verifies quickly (2.5s timeout) that Ollama is running and has at least one model ready
+ * BEFORE attempting background summarization.
+ */
+export async function precheckOllamaForEntry(): Promise<OllamaPrecheckResult> {
+  const settings = getSettings();
+  const baseUrl = settings.ollamaBaseUrl;
+  const preferredModel = settings.ollamaModel.trim() || "llama3.2";
+
+  const health = await checkOllamaHealth(baseUrl, 2500);
+  if (!health.connected) {
+    return {
+      available: false,
+      baseUrl: health.baseUrl,
+      model: preferredModel,
+      reason: `Ollama no está corriendo en ${health.baseUrl}`,
+    };
+  }
+
+  if (health.models.length === 0) {
+    return {
+      available: false,
+      baseUrl: health.baseUrl,
+      model: preferredModel,
+      reason: "Ollama está activo pero no tiene modelos descargados",
+    };
+  }
+
+  const hasPreferred = health.models.some((m) => m.name === preferredModel);
+  const resolvedModel = hasPreferred ? preferredModel : health.models[0].name;
+
+  return {
+    available: true,
+    baseUrl: health.baseUrl,
+    model: resolvedModel,
+  };
 }
 
 export function buildEntrySummaryPrompts(entry: JournalEntry): {
@@ -66,11 +111,12 @@ export function buildEntrySummaryPrompts(entry: JournalEntry): {
 }
 
 /**
- * Runs asynchronously in the background ONLY for newly created meetings/express calls
- * whose `aiStatus` is `"pending"`. Never runs on entry updates.
+ * Runs asynchronously in the background ONLY for meetings/express calls
+ * whose `aiStatus` is `"pending"`. Never runs on PATCH updates.
  */
 export async function summarizeEntryInBackground(
-  entryId: string
+  entryId: string,
+  resolvedModel?: string
 ): Promise<void> {
   try {
     const entry = getEntryById(entryId);
@@ -79,7 +125,8 @@ export async function summarizeEntryInBackground(
     if (entry.aiStatus !== "pending") return;
 
     const settings = getSettings();
-    const model = settings.ollamaModel.trim() || "llama3.2";
+    const model =
+      resolvedModel?.trim() || settings.ollamaModel.trim() || "llama3.2";
     const { systemPrompt, userPrompt } = buildEntrySummaryPrompts(entry);
 
     console.info(
